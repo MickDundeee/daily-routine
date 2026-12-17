@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Daily Routine</title>
+  <meta name="theme-color" content="#1f6f5c" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="config.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="demo-banner" class="banner" hidden>
+    Demo mode: your routine is saved on this device only. Connect Supabase to sync and get reminders.
+  </div>
+
+  <!-- Sign in -->
+  <main id="view-auth" class="view" hidden>
+    <div class="auth-card">
+      <img src="icons/icon-192.png" alt="" class="auth-logo" />
+      <h1>Daily Routine</h1>
+      <p class="muted">Sign in to see your routine on every device.</p>
+      <form id="auth-form">
+        <label>Email <input type="email" name="email" required autocomplete="email" /></label>
+        <label>Password <input type="password" name="password" required minlength="8" autocomplete="current-password" /></label>
+        <button type="submit" class="primary" id="auth-submit">Sign in</button>
+        <p id="auth-msg" class="msg" role="status"></p>
+        <button type="button" class="link" id="auth-toggle">New here? Create an account</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- App -->
+  <div id="view-app" class="view" hidden>
+    <header class="top">
+      <div>
+        <h1 id="today-title">Today</h1>
+        <p id="today-date" class="muted"></p>
+      </div>
+      <div class="progress" id="progress" aria-label="Progress today">
+        <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" class="track" /><circle cx="18" cy="18" r="15.5" class="bar" id="progress-bar" /></svg>
+        <span id="progress-text">0/0</span>
+      </div>
+    </header>
+
+    <section id="tab-today" class="tab">
+      <div id="summary-card" class="card summary" hidden>
+        <h2>Morning summary</h2>
+        <div id="summary-text"></div>
+      </div>
+      <ul id="today-list" class="list"></ul>
+      <p id="today-empty" class="empty" hidden>Nothing scheduled today. Add items in <b>Routine</b>.</p>
+    </section>
+
+    <section id="tab-routine" class="tab" hidden>
+      <button class="primary wide" id="add-item">+ Add routine item</button>
+      <ul id="routine-list" class="list"></ul>
+      <p id="routine-empty" class="empty" hidden>No routine items yet.</p>
+    </section>
+
+    <section id="tab-settings" class="tab" hidden>
+      <div class="card">
+        <h2>Reminders on this device</h2>
+        <p class="muted" id="push-status">Checking…</p>
+        <div class="row">
+          <button class="primary" id="push-on">Turn on reminders</button>
+          <button id="push-off" hidden>Turn off</button>
+          <button id="push-test">Test notification</button>
+        </div>
+        <p class="muted small">Turn this on once on each phone or computer you want reminders on.</p>
+      </div>
+      <div class="card" id="install-card">
+        <h2>Install the app</h2>
+        <p class="muted" id="install-text">In Chrome, open the ⋮ menu and choose <b>Add to Home screen</b> (Android) or <b>Install</b> (Windows).</p>
+        <button id="install-btn" hidden>Install now</button>
+      </div>
+      <div class="card">
+        <h2>Account</h2>
+        <p class="muted" id="account-email"></p>
+        <p class="muted small" id="tz-text"></p>
+        <button id="sign-out">Sign out</button>
+      </div>
+    </section>
+
+    <nav class="tabs">
+      <button data-tab="today" class="active">Today</button>
+      <button data-tab="routine">Routine</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+  </div>
+
+  <!-- Add / edit item -->
+  <dialog id="item-dialog">
+    <form id="item-form" method="dialog">
+      <h2 id="item-dialog-title">Add item</h2>
+      <label>What <input name="title" required maxlength="200" placeholder="e.g. Take vitamins" /></label>
+      <label>Time <input name="remind_time" type="time" required value="08:00" /></label>
+      <fieldset class="days">
+        <legend>Days</legend>
+        <div id="day-chips"></div>
+        <div class="row small">
+          <button type="button" class="link" data-days="1,2,3,4,5,6,7">Every day</button>
+          <button type="button" class="link" data-days="1,2,3,4,5">Weekdays</button>
+          <button type="button" class="link" data-days="6,7">Weekends</button>
+        </div>
+      </fieldset>
+      <label>Notes (optional) <input name="notes" maxlength="300" /></label>
+      <label class="check"><input type="checkbox" name="remind" checked /> Send me a reminder</label>
+      <p id="item-msg" class="msg" role="status"></p>
+      <div class="row end">
+        <button type="button" id="item-delete" class="danger" hidden>Delete</button>
+        <span class="grow"></span>
+        <button type="button" id="item-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

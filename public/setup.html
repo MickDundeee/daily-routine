@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Daily Routine – reminder setup</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    main { max-width: 720px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+    textarea { width: 100%; min-height: 320px; font: 12px/1.4 ui-monospace, Consolas, monospace; padding: .75rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+    ol li { margin-bottom: .5rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Reminder setup (one time)</h1>
+  <p class="muted">This page makes the private keys that let your Supabase project send reminders to your devices.
+    The keys are made here in your browser and are not sent anywhere. You paste them straight into Supabase.</p>
+
+  <div class="card">
+    <label>Your Supabase Project URL
+      <input id="url" placeholder="https://abcdefghijkl.supabase.co" />
+    </label>
+    <button class="primary" id="go">Make my setup SQL</button>
+    <p id="err" class="msg"></p>
+  </div>
+
+  <div class="card" id="out" hidden>
+    <ol>
+      <li>Click <b>Copy</b>.</li>
+      <li>In Supabase, open <b>SQL Editor</b>, start a new query, paste, and press <b>Run</b>.</li>
+      <li>Close this page. Don't save the text anywhere else: it contains a private key.</li>
+    </ol>
+    <textarea id="sql" readonly></textarea>
+    <div class="row"><button class="primary" id="copy">Copy</button><span id="copied" class="muted"></span></div>
+  </div>
+</main>
+<script>
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+
+document.getElementById("go").addEventListener("click", async () => {
+  const err = document.getElementById("err");
+  err.textContent = "";
+  const url = document.getElementById("url").value.trim().replace(/\/+$/, "");
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)) {
+    err.textContent = "That doesn't look like a Supabase Project URL (https://something.supabase.co).";
+    return;
+  }
+  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwks = JSON.stringify({
+    publicKey: await crypto.subtle.exportKey("jwk", keys.publicKey),
+    privateKey: await crypto.subtle.exportKey("jwk", keys.privateKey),
+  });
+  const publicRaw = b64url(await crypto.subtle.exportKey("raw", keys.publicKey));
+  const cronSecret = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const subject = location.protocol === "https:" ? location.origin : "mailto:reminders@example.com";
+
+  const sql = `-- Daily Routine: reminder setup. Run once in Supabase > SQL Editor.
+create extension if not exists pg_cron;
+create extension if not exists pg_net with schema extensions;
+
+-- Remove any keys from an earlier run of this setup
+delete from vault.secrets where name in ('project_url','cron_secret','vapid_keys','vapid_public_key','vapid_subject');
+
+select vault.create_secret(${q(url)}, 'project_url');
+select vault.create_secret(${q(cronSecret)}, 'cron_secret');
+select vault.create_secret(${q(jwks)}, 'vapid_keys');
+select vault.create_secret(${q(publicRaw)}, 'vapid_public_key');
+select vault.create_secret(${q(subject)}, 'vapid_subject');
+
+-- Check for due reminders every minute
+select cron.unschedule('send-reminders') where exists (select 1 from cron.job where jobname = 'send-reminders');
+select cron.schedule(
+  'send-reminders',
+  '* * * * *',
+  $job$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/send-reminders',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')
+    ),
+    body := '{}'::jsonb
+  );
+  $job$
+);
+`;
+  document.getElementById("sql").value = sql;
+  document.getElementById("out").hidden = false;
+});
+
+document.getElementById("copy").addEventListener("click", async () => {
+  const t = document.getElementById("sql");
+  try { await navigator.clipboard.writeText(t.value); } catch { t.select(); document.execCommand("copy"); }
+  document.getElementById("copied").textContent = "Copied.";
+});
+</script>
+</body>
+</html>
