@@ -66,35 +66,45 @@
 
     <section id="tab-today" class="tab">
       <div id="stat-row" class="stat-row dash-only"></div>
-      <div class="today-grid">
-        <div class="col-main">
-          <a id="weather-card" class="card weather-card" href="#weather"></a>
+      <div class="board-bar"><div id="board-tray" class="board-tray"></div><button type="button" id="arrange-btn" class="pill">✎ Arrange</button></div>
+      <div id="board" class="board">
+        <div class="widget" data-w="summary">
           <div id="summary-card" class="card summary" hidden>
             <h2>Morning summary</h2>
             <div id="summary-text"></div>
           </div>
+        </div>
+        <div class="widget" data-w="weather"><a id="weather-card" class="card weather-card" href="#weather"></a></div>
+        <div class="widget" data-w="coming">
+          <div class="card" id="coming-up">
+            <div class="row"><h2 class="grow">Coming up</h2></div>
+            <div id="coming-up-list" class="activity"></div>
+          </div>
+        </div>
+        <div class="widget" data-w="routine">
           <div class="routine-box">
             <h3 class="section-h">Today's routine</h3>
             <ul id="today-list" class="list"></ul>
             <p id="today-empty" class="empty" hidden>Nothing scheduled today. Add items in <b>Routine</b>.</p>
           </div>
         </div>
-        <div class="col-side">
-          <div class="card dash-only" id="coming-up">
-            <div class="row"><h2 class="grow">Coming up</h2></div>
-            <div id="coming-up-list" class="activity"></div>
-          </div>
+        <div class="widget" data-w="sport">
           <div class="card" id="sport-box">
             <div class="row"><h2 class="grow">Sport</h2><a class="muted small" href="#sports">All sport ›</a></div>
             <div id="sport-box-list" class="sport-list"><div class="muted small">Loading…</div></div>
           </div>
+        </div>
+        <div class="widget" data-w="news">
           <div class="card" id="news-box">
             <div class="row"><h2 class="grow">AI video news</h2><a class="muted small" href="#news">All AI news ›</a></div>
             <div id="news-box-list" class="sport-list"><div class="muted small">Loading…</div></div>
           </div>
         </div>
+        <div class="widget" data-w="stocks"><a class="card section-card" href="#stocks"><div class="card-head">📈 Stocks</div><div class="card-body" id="card-stocks"><div class="muted small">…</div></div></a></div>
+        <div class="widget" data-w="shopping"><a class="card section-card" href="#shopping"><div class="card-head">🛒 Shopping list</div><div class="card-body" id="card-shopping"><div class="muted small">…</div></div></a></div>
+        <div class="widget" data-w="food"><a class="card section-card" href="#food"><div class="card-head">🍽️ Meal plan</div><div class="card-body" id="card-food"><div class="muted small">…</div></div></a></div>
+        <div class="widget" data-w="birthdays"><a class="card section-card" href="#birthdays"><div class="card-head">🎂 Birthdays</div><div class="card-body" id="card-birthdays"><div class="muted small">…</div></div></a></div>
       </div>
-      <div id="section-cards" class="section-grid"></div>
     </section>
 
     <section id="tab-routine" class="tab" hidden>

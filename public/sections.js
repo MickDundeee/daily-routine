@@ -687,20 +687,15 @@ const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthday
 
 export function renderCards(state = {}) {
   weatherCard(document.getElementById("weather-card"));
-  const grid = document.getElementById("section-cards");
-  grid.replaceChildren();
-  for (const name of ["shopping", "food", "birthdays", "sports", "stocks", "news"]) {
-    const body = h("div", { class: "card-body" }, h("div", { class: "muted small" }, "…"));
-    grid.append(h("a", { class: "card section-card", href: "#" + name },
-      h("div", { class: "card-head" }, SECTION_META[name].icon, " ", SECTION_META[name].title), body));
+  for (const name of ["shopping", "food", "birthdays", "stocks"]) {
+    const body = document.getElementById("card-" + name);
+    if (!body) continue;
     CARD_RENDER[name](body).catch?.((e) => body.replaceChildren(h("div", { class: "muted small" }, e.message)));
   }
   renderSportBox().catch((e) => console.warn("sport box", e));
   renderNewsBox().catch((e) => console.warn("news box", e));
-  if (document.documentElement.dataset.theme === "dashboard") {
-    renderStats(state).catch((e) => console.warn("stats", e));
-    renderComingUp(state).catch((e) => console.warn("coming up", e));
-  }
+  renderComingUp(state).catch((e) => console.warn("coming up", e));
+  if (document.documentElement.dataset.theme === "dashboard") renderStats(state).catch((e) => console.warn("stats", e));
 }
 
 // ---------- Dashboard theme: stat cards with mini bar charts ----------

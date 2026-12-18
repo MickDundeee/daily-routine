@@ -1,5 +1,6 @@
 import { createStore, isDemo, todayKey, isoWeekday } from "./store.js";
 import { initSections, renderCards, openPanel, sectionLabel } from "./sections.js";
+import { initLayout } from "./layout.js";
 
 const $ = (s) => document.querySelector(s);
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -46,6 +47,7 @@ async function showApp(user) {
   appShown = true;
   store.setTimezone(tz).catch(console.warn);
   initSections({ store, toast, openItemDialog: (prefill) => openItem(null, prefill) });
+  initLayout(store).catch((e) => console.warn("layout", e));
   await refresh();
   route();
   updatePushUI();

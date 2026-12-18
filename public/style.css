@@ -131,7 +131,6 @@ fieldset.days legend { font-size: .9rem; color: var(--muted); padding: 0; margin
 /* ---------- v2: sections ---------- */
 a.card { display: block; color: inherit; text-decoration: none; }
 .section-h { font-size: .9rem; color: var(--muted); font-weight: 600; margin: 1rem .2rem .5rem; text-transform: uppercase; letter-spacing: .04em; }
-.weather-card { margin-bottom: .75rem; }
 .wx-row { display: flex; align-items: center; gap: .9rem; }
 .wx-icon { font-size: 2.2rem; line-height: 1; }
 .wx-temp { font-size: 1.6rem; font-weight: 600; }
@@ -274,7 +273,6 @@ html[data-theme="dashboard"] .down { color: #ef4444; }
 @media (max-width: 899px) {
   .stat-row { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 78%; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: .2rem; }
   .stat { scroll-snap-align: start; }
-  html[data-theme="dashboard"] #coming-up { margin-top: .75rem; }
 }
 
 /* computers: sidebar + wide grid */
@@ -285,12 +283,9 @@ html[data-theme="dashboard"] .down { color: #ef4444; }
   html[data-theme="dashboard"] .tabs { display: none; }
   html[data-theme="dashboard"] .tab { padding: 0 0 3rem; }
   html[data-theme="dashboard"] .top { padding: 1.5rem 0 1rem; }
-  html[data-theme="dashboard"] .today-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: .8rem; align-items: start; }
   html[data-theme="dashboard"] .routine-box { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: .4rem .9rem .9rem; }
   html[data-theme="dashboard"] .routine-box .item { border: none; border-top: 1px solid var(--line); border-radius: 0; padding: .7rem .2rem; }
   html[data-theme="dashboard"] .routine-box .list { gap: 0; }
-  html[data-theme="dashboard"] #coming-up { margin: 0; }
-  html[data-theme="dashboard"] .section-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   html[data-theme="dashboard"] .panel { left: 240px; }
   html[data-theme="dashboard"] .panel-head, html[data-theme="dashboard"] .panel-body { max-width: 900px; }
   html[data-theme="dashboard"] #tab-routine, html[data-theme="dashboard"] #tab-settings { max-width: 720px; }
@@ -308,7 +303,6 @@ html[data-theme="dashboard"] .down { color: #ef4444; }
 /* Sport box on Today */
 .col-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-content: start; min-width: 0; }
 .col-side > .card, .sport-list, .sport-group { min-width: 0; }
-#sport-box { margin-top: .75rem; }
 #sport-box h2 { font-size: 1rem; }
 .sport-list { display: grid; gap: .2rem; }
 .sport-group { border-top: 1px solid var(--line); padding: .55rem 0 .35rem; }
@@ -317,11 +311,9 @@ html[data-theme="dashboard"] .down { color: #ef4444; }
 .sport-line { font-size: .88rem; padding: .15rem 0 .15rem 1.9rem; display: block; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.sport-line:hover { text-decoration: underline; }
 .sport-line .muted { margin-left: .35rem; }
-@media (min-width: 900px) { html[data-theme="dashboard"] #sport-box { margin: 0; } }
 .sport-line .res { height: 1.15rem; min-width: 1.4rem; font-size: .65rem; vertical-align: middle; }
 
 /* AI news */
-#news-box { margin-top: .75rem; }
 #news-box h2 { font-size: 1rem; }
 .news-line { display: block; color: inherit; text-decoration: none; font-size: .9rem; padding: .45rem 0; border-top: 1px solid var(--line); }
 .news-line:first-child { border-top: none; }
@@ -329,7 +321,33 @@ a.sport-line:hover { text-decoration: underline; }
 .news-line .muted { display: block; margin-top: .1rem; }
 .news-sum { opacity: .8; margin: .15rem 0; }
 @media (min-width: 900px) {
-  html[data-theme="dashboard"] #news-box { margin: 0; }
-  html[data-theme="dashboard"] .section-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .btn-link { display: inline-block; padding: .45rem .8rem; border: 1px solid var(--line); border-radius: 10px; color: inherit; text-decoration: none; font-size: .9rem; margin-top: .3rem; }
+
+/* ---------- Today board: movable, resizable boxes ---------- */
+.board { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.widget { min-width: 0; position: relative; display: flex; flex-direction: column; }
+.widget[hidden], .widget:has(> .summary[hidden]) { display: none; }
+.widget > .card, .widget > .routine-box { margin: 0; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.widget.fixed-h > .card, .widget.fixed-h > .routine-box { overflow: auto; }
+.widget > .section-card { min-height: 96px; }
+.board-bar { display: flex; align-items: center; gap: .5rem; margin: .2rem 0 .6rem; }
+.board-tray { flex: 1; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; min-width: 0; }
+.pill { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: .3rem .75rem; font-size: .85rem; cursor: pointer; }
+#arrange-btn { flex: none; }
+.board.editing .widget { outline: 2px dashed var(--accent); outline-offset: 3px; border-radius: var(--radius); }
+.board.editing .widget > :not(.w-tools):not(.w-resize) { pointer-events: none; user-select: none; }
+.w-tools { display: flex; gap: .25rem; align-items: center; padding: .3rem .4rem; margin-bottom: .3rem; background: var(--accent); color: #fff; border-radius: 10px; font-size: .85rem; }
+.w-handle { cursor: grab; touch-action: none; font-size: 1.15rem; line-height: 1; padding: .1rem .35rem; }
+.w-name { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-btn { background: rgba(255, 255, 255, .22); color: #fff; border: none; border-radius: 6px; padding: .2rem .45rem; min-width: 1.8rem; cursor: pointer; font-size: .9rem; }
+.w-btn.w-width { display: none; }
+.w-resize { position: absolute; right: -3px; bottom: -3px; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; z-index: 2;
+  background: linear-gradient(135deg, transparent 55%, var(--accent) 55%); border-radius: 0 0 10px 0; }
+.widget.dragging { opacity: .55; }
+.widget.dragging .w-handle { cursor: grabbing; }
+@media (min-width: 900px) {
+  html[data-theme="dashboard"] .board { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: start; }
+  html[data-theme="dashboard"] .widget { grid-column: span var(--span, 4); }
+  html[data-theme="dashboard"] .w-btn.w-width { display: inline-block; }
+}
