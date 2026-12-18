@@ -152,12 +152,20 @@ async function rss(url: string) {
 // ---------- AI news ----------
 const GN = (q: string) =>
   `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-GB&gl=GB&ceid=GB:en`;
-const VIDEO_WORDS = /\b(video generat\w*|ai video|video model|generative video|sora|veo|runway|kling|pika|luma|hailuo|minimax|seedance|wan ?2|text-to-video|image-to-video|film|filmmak|animation)\b/i;
-const NEWS_FEEDS: Record<string, { name: string; url: string; filter?: RegExp }[]> = {
+// Models Michael follows (from the Artificial Analysis leaderboards, Dec 2026). Sora and Veo left out on purpose.
+const VIDEO_WORDS = /\b(kling|seedance|happywan|wan ?[23](\.\d)?|muse video|pixverse|hailuo|minimax h3|magi-2)\b/i;
+const IMAGE_WORDS = /\b(gpt image|gpt-image|nano banana|mai-image|flux|black forest labs|kling image|midjourney|seedream)\b/i;
+const EXCLUDE = /\b(sora|veo)\b/i;
+const NEWS_FEEDS: Record<string, { name: string; url: string; filter?: RegExp; exclude?: RegExp }[]> = {
   video: [
-    { name: "Google News", url: GN('("AI video generator" OR "generative video" OR "video generation model" OR "AI video model" OR "OpenAI Sora" OR "Google Veo" OR "Runway Gen" OR "Kling AI" OR "Luma AI" OR "Pika Labs" OR Seedance OR "Midjourney video") -surveillance -security -"video intelligence" -analytics when:7d') },
-    { name: "The Verge", url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", filter: VIDEO_WORDS },
-    { name: "TechCrunch", url: "https://techcrunch.com/category/artificial-intelligence/feed/", filter: VIDEO_WORDS },
+    { name: "Google News", url: GN('("Kling AI" OR "Kling 4" OR Seedance OR HappyWan OR "Wan 3.0" OR "Wan 2.6" OR "Muse Video" OR PixVerse OR Hailuo OR "MiniMax H3") -Sora -Veo when:7d'), exclude: EXCLUDE },
+    { name: "The Verge", url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", filter: VIDEO_WORDS, exclude: EXCLUDE },
+    { name: "TechCrunch", url: "https://techcrunch.com/category/artificial-intelligence/feed/", filter: VIDEO_WORDS, exclude: EXCLUDE },
+  ],
+  image: [
+    { name: "Google News", url: GN('("GPT Image" OR "Nano Banana" OR "MAI-Image" OR "FLUX 3" OR "Black Forest Labs" OR "Kling Image" OR Midjourney OR Seedream) when:7d') },
+    { name: "The Verge", url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", filter: IMAGE_WORDS },
+    { name: "TechCrunch", url: "https://techcrunch.com/category/artificial-intelligence/feed/", filter: IMAGE_WORDS },
   ],
   ai: [
     { name: "The Verge", url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml" },
@@ -169,7 +177,7 @@ async function news(topic: string) {
   if (!feeds) throw new Error("unknown topic");
   const lists = await Promise.all(feeds.map((f) =>
     cached("r:" + f.url, 900_000, () => rss(f.url)).then((items) =>
-      items.filter((i) => !f.filter || f.filter.test(i.title + " " + i.summary)).map((i) => ({ ...i, source: i.source || f.name }))
+      items.filter((i) => (!f.filter || f.filter.test(i.title + " " + i.summary)) && !(f.exclude && f.exclude.test(i.title))).map((i) => ({ ...i, source: i.source || f.name }))
     ).catch(() => [])
   ));
   const seen = new Set<string>();

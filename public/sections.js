@@ -951,8 +951,12 @@ async function newsPanel(body) {
       return h("div", { class: "card" }, h("h3", {}, title), h("p", { class: "msg" }, e.message));
     }
   };
-  body.replaceChildren(
-    await block("🎬 Generative video", "video", 12),
-    await block("🤖 AI in general", "ai", 8),
-    h("p", { class: "muted small center" }, "Headlines from Google News, The Verge and TechCrunch. Updated every 15 minutes."));
+  const [video, image, ai] = await Promise.all([block("🎬 Generative video", "video", 12), block("🖼️ AI images", "image", 8), block("🤖 AI in general", "ai", 8)]);
+  body.replaceChildren(video, image, ai,
+    h("div", { class: "card" }, h("h3", {}, "🏆 Leading models"),
+      h("p", { class: "small" }, "Video: Kling, Seedance, HappyWan / Wan, Muse Video, PixVerse, MiniMax. Images: GPT Image, Nano Banana, MAI-Image, FLUX, Kling Image. Sora and Veo are left out."),
+      h("div", { class: "row" },
+        h("a", { class: "btn-link", href: "https://artificialanalysis.ai/video/leaderboard/text-to-video", target: "_blank", rel: "noopener" }, "Video leaderboard ›"),
+        h("a", { class: "btn-link", href: "https://artificialanalysis.ai/image/leaderboard/text-to-image", target: "_blank", rel: "noopener" }, "Image leaderboard ›"))),
+    h("p", { class: "muted small center" }, "Headlines from Google News, The Verge and TechCrunch. Updated every 15 minutes. Leaderboards by Artificial Analysis."));
 }
