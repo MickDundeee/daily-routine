@@ -152,10 +152,10 @@ async function rss(url: string) {
 // ---------- AI news ----------
 const GN = (q: string) =>
   `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-GB&gl=GB&ceid=GB:en`;
-const VIDEO_WORDS = /\b(video|sora|veo|runway|kling|pika|luma|hailuo|minimax|seedance|wan ?2|text-to-video|image-to-video|film|filmmak|animation)\b/i;
+const VIDEO_WORDS = /\b(video generat\w*|ai video|video model|generative video|sora|veo|runway|kling|pika|luma|hailuo|minimax|seedance|wan ?2|text-to-video|image-to-video|film|filmmak|animation)\b/i;
 const NEWS_FEEDS: Record<string, { name: string; url: string; filter?: RegExp }[]> = {
   video: [
-    { name: "Google News", url: GN('("AI video" OR "video generation" OR "video model" OR Sora OR "Google Veo" OR "Runway AI" OR Kling OR "Luma AI" OR "Pika Labs") when:7d') },
+    { name: "Google News", url: GN('("AI video generator" OR "generative video" OR "video generation model" OR "AI video model" OR "OpenAI Sora" OR "Google Veo" OR "Runway Gen" OR "Kling AI" OR "Luma AI" OR "Pika Labs" OR Seedance OR Midjourney video) -surveillance -security -"video intelligence" -analytics when:7d') },
     { name: "The Verge", url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", filter: VIDEO_WORDS },
     { name: "TechCrunch", url: "https://techcrunch.com/category/artificial-intelligence/feed/", filter: VIDEO_WORDS },
   ],
