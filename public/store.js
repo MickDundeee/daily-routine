@@ -210,7 +210,7 @@ async function supabaseStore() {
     },
     // ---- generic tables (sections) ----
     async list(table) {
-      const order = { birthdays: "month", shopping_items: "created_at", meals: "day", watchlist: "created_at", sports_follows: "created_at" }[table] || "created_at";
+      const order = { birthdays: "month", shopping_items: "created_at", meals: "day", watchlist: "created_at", sports_follows: "created_at", bin_date_changes: "from_date" }[table] || "created_at";
       return check(await sb.from(table).select("*").order(order));
     },
     async insert(table, row) {

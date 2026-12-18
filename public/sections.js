@@ -812,7 +812,7 @@ async function renderComingUp({ items = [], done = new Set() } = {}) {
     const n = nextBirthday(b);
     if (n.days <= 14) entries.push({ at: n.date, icon: "🎂", color: C.purple, title: `${b.name}'s birthday`, sub: daysText(n.days) + (n.turning ? ` · turns ${n.turning}` : ""), href: "#birthdays" });
   }
-  const bins = await ctx.store.list("bins").catch(() => []);
+  const bins = await loadBinData();
   for (const [date, names] of binDays(bins, 3)) {
     const d = new Date(`${date}T07:00`);
     if (d - now < 3 * 86400_000) entries.push({ at: d, icon: "🗑️", color: "#64748b", title: names.join(", "), sub: "Bin collection", href: "#household" });
@@ -976,16 +976,35 @@ function nextCollection(b, fromIso = todayKey()) {
   if (from <= start) return b.start_date;
   return isoOf(start + Math.ceil((from - start) / period) * period);
 }
+// one-off changes (bank holidays): everything due on from_date goes out on to_date
+let binChanges = [];
+async function loadBinData() {
+  const [bins, changes] = await Promise.all([
+    ctx.store.list("bins").catch(() => []),
+    ctx.store.list("bin_date_changes").catch(() => []),
+  ]);
+  binChanges = changes;
+  return bins;
+}
+function binDates(b, count = 3) {
+  const moved = new Map(binChanges.map((c) => [c.from_date, c.to_date]));
+  const today = todayKey(), period = 7 * (b.every_weeks || 1);
+  // start a little in the past: an earlier collection may have been moved to today or later
+  let d = nextCollection(b, isoOf(dayNum(today) - 14));
+  const out = [];
+  for (let i = 0; i < count + 4; i++) {
+    const eff = moved.get(d) || d;
+    if (eff >= today) out.push(eff);
+    d = isoOf(dayNum(d) + period);
+  }
+  return out.sort().slice(0, count);
+}
 // next few collection days, each with the bins collected that day
 function binDays(bins, count = 3) {
   const map = new Map();
-  for (const b of bins) {
-    let d = nextCollection(b);
-    for (let i = 0; i < count; i++) {
-      if (!map.has(d)) map.set(d, []);
-      map.get(d).push(b.name);
-      d = isoOf(dayNum(d) + 7 * (b.every_weeks || 1));
-    }
+  for (const b of bins) for (const d of binDates(b, count)) {
+    if (!map.has(d)) map.set(d, []);
+    map.get(d).push(b.name);
   }
   return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(0, count);
 }
@@ -997,7 +1016,7 @@ function binWhen(iso) {
 const binDot = (color) => h("span", { class: "dot", style: `background:${color};width:10px;height:10px` });
 
 async function householdCard(el) {
-  const [bins, items] = await Promise.all([ctx.store.list("bins").catch(() => []), ctx.store.list("shopping_items").catch(() => [])]);
+  const [bins, items] = await Promise.all([loadBinData(), ctx.store.list("shopping_items").catch(() => [])]);
   const next = binDays(bins, 1)[0];
   const left = items.filter((i) => !i.done).length;
   el.replaceChildren(
@@ -1014,7 +1033,7 @@ function binForm(body, b) {
       { name: "color", label: "Colour", type: "color", value: b?.color || "#2563eb" },
       { name: "every_weeks", label: "Collected", type: "select", value: b?.every_weeks || 1,
         options: [[1, "Every week"], [2, "Every 2 weeks"], [3, "Every 3 weeks"], [4, "Every 4 weeks"]] },
-      { name: "start_date", label: "Next collection date", type: "date", required: true, value: b ? nextCollection(b) : "" },
+      { name: "start_date", label: "A usual collection date (ignore holiday changes)", type: "date", required: true, value: b ? nextCollection(b) : "" },
       { name: "remind", label: "Remind me the evening before", type: "select", value: b ? String(b.remind) : "true", options: [["true", "Yes"], ["false", "No"]] },
       { name: "remind_time", label: "Reminder time", type: "time", value: (b?.remind_time || "19:00").slice(0, 5) },
     ],
@@ -1029,14 +1048,14 @@ function binForm(body, b) {
 
 async function householdPanel(body) {
   body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
-  const bins = await ctx.store.list("bins").catch(() => []);
+  const bins = await loadBinData();
   const upcoming = binDays(bins, 4);
   const binRow = (b) => {
     const how = b.every_weeks === 1 ? "Every week" : `Every ${b.every_weeks} weeks`;
     const rem = b.remind ? ` · reminder ${String(b.remind_time).slice(0, 5)} the evening before` : "";
     return h("li", { class: "item", onclick: () => binForm(body, b), style: "cursor:pointer" },
       binDot(b.color),
-      h("div", { class: "grow" }, h("b", {}, b.name), h("div", { class: "muted small" }, `${how} · next ${binWhen(nextCollection(b))}${rem}`)));
+      h("div", { class: "grow" }, h("b", {}, b.name), h("div", { class: "muted small" }, `${how} · next ${binWhen(binDates(b, 1)[0] || nextCollection(b))}${rem}`)));
   };
   const binsCard = h("div", { class: "card" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, "🗑️ Bin collections"), h("button", { onclick: () => binForm(body, null) }, "+ Add bin")),
@@ -1051,7 +1070,24 @@ async function householdPanel(body) {
           h("p", { class: "small" }, "Add each bin with its next collection date and how often it's collected. You'll get a reminder the evening before."),
           h("div", { class: "row wrap" }, BIN_PRESETS.map(([n, c]) => h("button", { onclick: () => binForm(body, { name: n, color: c, every_weeks: n === "Rubbish" || n === "Garden waste" ? 2 : 1, start_date: todayKey(), remind: true, remind_time: "19:00", id: null, _new: true }) }, "+ " + n)))),
     h("p", { class: "muted small" }, h("a", { href: "https://www.walthamforest.gov.uk/rubbish-and-recycling/household-bin-collections/check-your-collection-days", target: "_blank", rel: "noopener" }, "Check your collection days on the Waltham Forest website ›")));
+  const fmt = (iso) => new Date(`${iso}T12:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const changesCard = h("div", { class: "card" },
+    h("div", { class: "row" }, h("h3", { class: "grow" }, "📅 Holiday date changes"), h("button", { onclick: () => formDialog({
+      title: "Collection day moved",
+      fields: [
+        { name: "from_date", label: "Usual collection day", type: "date", required: true },
+        { name: "to_date", label: "Moved to", type: "date", required: true },
+      ],
+      onSave: async (v) => { await ctx.store.insert("bin_date_changes", { from_date: v.from_date, to_date: v.to_date }); householdPanel(body); },
+    }) }, "+ Add")),
+    binChanges.length
+      ? h("ul", { class: "list" }, [...binChanges].sort((a, b) => a.from_date.localeCompare(b.from_date)).map((c) => h("li", { class: "mini-row" },
+          h("span", { class: "grow small" }, `${fmt(c.from_date)} → `, h("b", {}, fmt(c.to_date))),
+          h("button", { class: "icon-btn", title: "Remove", onclick: async () => {
+            await ctx.store.removeWhere("bin_date_changes", "from_date", c.from_date); householdPanel(body);
+          } }, "✕"))))
+      : h("p", { class: "muted small" }, "When the council moves collections for a bank holiday, add the change here so your reminders follow it."));
   const shop = h("div", {});
-  body.replaceChildren(binsCard, h("h3", { class: "section-h", style: "margin-top:1rem" }, "🛒 Shopping list"), shop);
+  body.replaceChildren(binsCard, changesCard, h("h3", { class: "section-h", style: "margin-top:1rem" }, "🛒 Shopping list"), shop);
   await shoppingPanel(shop);
 }
