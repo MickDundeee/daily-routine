@@ -169,16 +169,20 @@ $("#auth-form").addEventListener("submit", async (e) => {
   try {
     if (signUpMode) {
       const r = await store.signUp(f.get("email"), f.get("password"));
+      if (r?.needsConfirm) $("#auth-toggle").click(); // switch to sign-in (this clears the message)
       msg.textContent = r?.needsConfirm
-        ? "Check your email and tap the confirmation link, then sign in here."
+        ? "Account created. Check your email (and spam folder) for the confirmation link, then sign in here."
         : "Account created.";
-      if (r?.needsConfirm) $("#auth-toggle").click();
     } else {
       await store.signIn(f.get("email"), f.get("password"));
       msg.textContent = "";
     }
   } catch (err) {
-    msg.textContent = err.message;
+    msg.textContent = /not confirmed/i.test(err.message)
+      ? "Your email isn't confirmed yet. Open the confirmation email we sent you, then try again."
+      : /invalid login/i.test(err.message)
+      ? "Wrong email or password."
+      : err.message;
   }
 });
 $("#sign-out").addEventListener("click", async () => {
