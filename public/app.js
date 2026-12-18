@@ -73,6 +73,25 @@ document.addEventListener("visibilitychange", () => {
 });
 setInterval(() => appShown && !document.hidden && refresh(), 60_000);
 
+// Pick up new versions of the app by itself, even if it's never closed:
+// check every 30 minutes and when it comes back into view, then reload quietly
+// (only when no form or section window is open, so nothing you're typing is lost).
+if ("serviceWorker" in navigator) {
+  let updatePending = false;
+  const checkForUpdate = () => navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+  const reloadIfIdle = () => {
+    if (!updatePending) return;
+    if (document.querySelector("dialog[open]") || panelOpen()) return;
+    location.reload();
+  };
+  if (navigator.serviceWorker.controller) {
+    navigator.serviceWorker.addEventListener("controllerchange", () => { updatePending = true; reloadIfIdle(); });
+  }
+  setInterval(() => { checkForUpdate(); reloadIfIdle(); }, 30 * 60_000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkForUpdate(); reloadIfIdle(); } });
+  setInterval(reloadIfIdle, 60_000);
+}
+
 // ---------------- render ----------------
 function render() {
   const now = new Date();
