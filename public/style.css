@@ -396,3 +396,4 @@ a.sport-line:hover { text-decoration: underline; }
 @media (min-width: 1400px) {
   html[data-theme="dashboard"] .stat-row { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+.activity, .act > .grow, .mini-row > .grow, .sec-main { min-width: 0; }
