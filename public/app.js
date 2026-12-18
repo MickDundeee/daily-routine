@@ -39,6 +39,7 @@ async function showApp(user) {
   $("#view-auth").hidden = true;
   $("#view-app").hidden = false;
   $("#account-email").textContent = "Signed in as " + (user.email || "");
+  $("#side-email").textContent = user.email || "";
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London";
   $("#tz-text").textContent = "Time zone for reminders: " + tz;
   if (appShown) return;
@@ -56,7 +57,7 @@ async function refresh() {
   try {
     [items, done] = await Promise.all([store.listItems(), store.completionsFor(day)]);
     render();
-    if (!panelOpen()) renderCards();
+    if (!panelOpen()) renderCards({ items, done });
     const summary = await store.getSummary(day);
     $("#summary-card").hidden = !summary;
     if (summary) $("#summary-text").textContent = summary;
@@ -158,12 +159,26 @@ async function toggleDone(id, value) {
 }
 
 // ---------------- tabs ----------------
-document.querySelectorAll(".tabs button").forEach((b) =>
-  b.addEventListener("click", () => {
-    document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
-    document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== "tab-" + b.dataset.tab));
-  })
-);
+function setTab(name) {
+  document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== "tab-" + name));
+  if (location.hash) {
+    history.replaceState(null, "", location.pathname + location.search);
+    route();
+  }
+}
+document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+
+// ---------------- theme ----------------
+const themeSelect = $("#theme-select");
+themeSelect.value = document.documentElement.dataset.theme || "classic";
+themeSelect.addEventListener("change", () => {
+  document.documentElement.dataset.theme = themeSelect.value;
+  localStorage.setItem("routine-theme", themeSelect.value);
+  document.querySelector('meta[name="theme-color"]').content = themeSelect.value === "dashboard" ? "#0f1012" : "#1f6f5c";
+  if (appShown) renderCards({ items, done });
+});
+if (themeSelect.value === "dashboard") document.querySelector('meta[name="theme-color"]').content = "#0f1012";
 
 // ---------------- auth ----------------
 $("#auth-toggle").addEventListener("click", () => {
@@ -243,7 +258,8 @@ const panelOpen = () => !$("#panel").hidden;
 async function route() {
   const name = location.hash.slice(1);
   const opened = await openPanel(name);
-  if (!opened && appShown) renderCards();
+  if (!opened && appShown) renderCards({ items, done });
+  document.querySelectorAll(".side-link[href]").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === "#" + name));
 }
 window.addEventListener("hashchange", () => appShown && route());
 $("#panel-back").addEventListener("click", () => {

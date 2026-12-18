@@ -74,6 +74,9 @@ function demoStore() {
           .map((k) => k.split("|")[0])
       );
     },
+    async completionsSince(fromDay) {
+      return Object.keys(db.completions).map((k) => ({ item_id: k.split("|")[0], day: k.split("|")[1] })).filter((r) => r.day >= fromDay);
+    },
     async setDone(itemId, day, done) {
       const k = itemId + "|" + day;
       if (done) db.completions[k] = true;
@@ -193,6 +196,9 @@ async function supabaseStore() {
     async completionsFor(day) {
       const rows = check(await sb.from("completions").select("item_id").eq("day", day));
       return new Set(rows.map((r) => r.item_id));
+    },
+    async completionsSince(fromDay) {
+      return check(await sb.from("completions").select("item_id, day").gte("day", fromDay));
     },
     async setDone(itemId, day, done) {
       if (done) check(await sb.from("completions").upsert({ item_id: itemId, day }));

@@ -675,7 +675,7 @@ async function foodPanel(body) {
 const CARD_RENDER = { stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
 const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel };
 
-export function renderCards() {
+export function renderCards(state = {}) {
   weatherCard(document.getElementById("weather-card"));
   const grid = document.getElementById("section-cards");
   grid.replaceChildren();
@@ -685,6 +685,148 @@ export function renderCards() {
       h("div", { class: "card-head" }, SECTION_META[name].icon, " ", SECTION_META[name].title), body));
     CARD_RENDER[name](body).catch?.((e) => body.replaceChildren(h("div", { class: "muted small" }, e.message)));
   }
+  if (document.documentElement.dataset.theme === "dashboard") {
+    renderStats(state).catch((e) => console.warn("stats", e));
+    renderComingUp(state).catch((e) => console.warn("coming up", e));
+  }
+}
+
+// ---------- Dashboard theme: stat cards with mini bar charts ----------
+function bars(values, color, opts = {}) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  const n = Math.max(values.length, 1), w = 64, hgt = 30, gap = 2;
+  const bw = Math.min(6, (w - gap * (n - 1)) / n);
+  const x0 = w - (bw * n + gap * (n - 1)); // right-align short series
+  const max = Math.max(...values.map((v) => Math.abs(v)), 0.0001);
+  svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
+  svg.setAttribute("class", "mini-bars");
+  values.forEach((v, i) => {
+    const r = document.createElementNS(ns, "rect");
+    const bh = Math.max(2, (Math.abs(v) / max) * hgt);
+    r.setAttribute("x", x0 + i * (bw + gap));
+    r.setAttribute("y", hgt - bh);
+    r.setAttribute("width", bw);
+    r.setAttribute("height", bh);
+    r.setAttribute("rx", 1.2);
+    r.setAttribute("fill", opts.colorFor ? opts.colorFor(v, i) : color);
+    r.setAttribute("opacity", opts.fade ? 0.55 + 0.45 * ((i + 1) / n) : 1);
+    svg.append(r);
+  });
+  return svg;
+}
+
+function statCard({ label, value, unit, chart, foot, footClass, href }) {
+  return h(href ? "a" : "div", { class: "stat", href },
+    h("div", { class: "stat-top" }, h("div", {}, h("div", { class: "stat-label" }, label),
+      h("div", { class: "stat-value" }, value, unit ? h("span", { class: "stat-unit" }, " " + unit) : "")), chart),
+    h("div", { class: "stat-foot " + (footClass || "") }, foot || ""));
+}
+
+const C = { blue: "#3b82f6", purple: "#8b5cf6", orange: "#f97316", green: "#22c55e", red: "#ef4444" };
+
+async function renderStats({ items = [], done = new Set() } = {}) {
+  const row = document.getElementById("stat-row");
+  const now = new Date();
+  const wd = ((now.getDay() + 6) % 7) + 1;
+  const todays = items.filter((i) => i.days.includes(wd));
+  const doneToday = todays.filter((i) => done.has(i.id)).length;
+
+  // last 7 days of ticks
+  const days = [...Array(7)].map((_, i) => todayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + i)));
+  const comp = await ctx.store.completionsSince(days[0]).catch(() => []);
+  const perDay = days.map((d) => comp.filter((c) => c.day === d).length);
+  const avg = perDay.slice(0, 6).reduce((a, b) => a + b, 0) / 6;
+
+  const cards = [
+    statCard({
+      label: "Routine today", value: `${doneToday}/${todays.length}`, chart: bars(perDay, C.blue, { fade: true }),
+      foot: avg ? `${perDay[6] >= avg ? "▲" : "▼"} vs ${avg.toFixed(1)} a day this week` : "Ticks over the last 7 days",
+      footClass: perDay[6] >= avg ? "up" : "down",
+    }),
+  ];
+  row.replaceChildren(...cards, ...["w", "s", "k"].map(() => h("div", { class: "stat loading" })));
+
+  const [wx_, shop, quotes] = await Promise.all([
+    getWeather().catch(() => null),
+    ctx.store.list("shopping_items").catch(() => []),
+    loadQuotes().then((r) => r.quotes).catch(() => []),
+  ]);
+
+  if (wx_) {
+    const hr = wx_.data.hourly;
+    const i0 = Math.max(0, hr.time.findIndex((t) => new Date(t) >= new Date(Date.now() - 3600_000)));
+    const temps = hr.temperature_2m.slice(i0, i0 + 12);
+    const d = wx_.data.daily;
+    cards.push(statCard({
+      label: "Weather", value: `${Math.round(wx_.data.current.temperature_2m)}°`, unit: wx(wx_.data.current.weather_code)[1],
+      chart: bars(temps.map((t) => t - Math.min(...temps) + 1), C.purple), href: "#weather",
+      foot: `H ${Math.round(d.temperature_2m_max[0])}° · L ${Math.round(d.temperature_2m_min[0])}° · rain ${d.precipitation_probability_max[0] ?? 0}%`,
+    }));
+  }
+  const left = shop.filter((i) => !i.done);
+  const byCat = CATEGORIES.map((c) => left.filter((i) => i.category === c).length).filter((n) => n > 0);
+  cards.push(statCard({
+    label: "Shopping list", value: left.length, unit: left.length === 1 ? "item" : "items",
+    chart: bars(byCat.length ? byCat : [0], C.orange), href: "#shopping",
+    foot: shop.length - left.length ? `${shop.length - left.length} in the basket` : "Nothing ticked yet",
+  }));
+  const valid = quotes.filter((q) => !q.error);
+  if (valid.length) {
+    const up = valid.filter((q) => q.changePct >= 0).length;
+    const avgPct = valid.reduce((a, q) => a + q.changePct, 0) / valid.length;
+    cards.push(statCard({
+      label: "Watchlist", value: `${up}/${valid.length}`, unit: "up today",
+      chart: bars(valid.map((q) => q.changePct), C.green, { colorFor: (v) => (v >= 0 ? C.green : C.red) }), href: "#stocks",
+      foot: `${avgPct >= 0 ? "▲" : "▼"} ${Math.abs(avgPct).toFixed(2)}% average`, footClass: avgPct >= 0 ? "up" : "down",
+    }));
+  }
+  row.replaceChildren(...cards);
+}
+
+// ---------- Dashboard theme: "Coming up" activity list ----------
+async function renderComingUp({ items = [], done = new Set() } = {}) {
+  const list = document.getElementById("coming-up-list");
+  const now = new Date();
+  const wd = ((now.getDay() + 6) % 7) + 1;
+  const nowHM = now.toTimeString().slice(0, 5);
+  const entries = [];
+
+  for (const it of items.filter((i) => i.days.includes(wd) && !done.has(i.id) && i.remind_time >= nowHM)) {
+    entries.push({ at: new Date(`${todayKey()}T${it.remind_time}`), icon: "⏰", color: C.blue, title: it.title, sub: it.notes || "Routine", href: it.section ? "#" + it.section : null });
+  }
+  const [bdays, meals, follows] = await Promise.all([
+    ctx.store.list("birthdays").catch(() => []),
+    ctx.store.list("meals").catch(() => []),
+    ctx.store.list("sports_follows").catch(() => []),
+  ]);
+  for (const b of bdays) {
+    const n = nextBirthday(b);
+    if (n.days <= 14) entries.push({ at: n.date, icon: "🎂", color: C.purple, title: `${b.name}'s birthday`, sub: daysText(n.days) + (n.turning ? ` · turns ${n.turning}` : ""), href: "#birthdays" });
+  }
+  const dinner = meals.find((m) => m.day === todayKey() && m.slot === "dinner");
+  if (dinner) entries.push({ at: new Date(`${todayKey()}T18:30`), icon: "🍽️", color: C.orange, title: dinner.name, sub: "Tonight's dinner", href: "#food" });
+  const team = follows.find((f) => f.league !== "rss");
+  if (team) {
+    try {
+      const t = await ctx.store.feeds({ type: "team", league: team.league, id: team.team_id });
+      const nx = t.upcoming[0];
+      if (nx && new Date(nx.date) - now < 8 * 86400_000)
+        entries.push({ at: new Date(nx.date), icon: "⚽", color: C.green, title: nx.teams.map((x) => x.short).join(" v "), sub: nx.competition, href: "#sports" });
+    } catch { /* ignore */ }
+  }
+  entries.sort((a, b) => a.at - b.at);
+  const when = (d) => {
+    const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400_000);
+    const t = d.toTimeString().slice(0, 5);
+    return days === 0 ? t : days === 1 ? "Tomorrow" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric" });
+  };
+  list.replaceChildren(...(entries.length ? entries.slice(0, 7).map((e) =>
+    h(e.href ? "a" : "div", { class: "act", href: e.href },
+      h("span", { class: "act-icon", style: `background:${e.color}` }, e.icon),
+      h("div", { class: "grow" }, h("div", { class: "act-title ellipsis" }, e.title), h("div", { class: "muted small ellipsis" }, e.sub)),
+      h("div", { class: "muted small act-when" }, when(e.at), h("span", { class: "dot", style: `background:${e.color}` }))))
+    : [h("li", { class: "muted small" }, "Nothing else today.")]));
 }
 
 export async function openPanel(name) {

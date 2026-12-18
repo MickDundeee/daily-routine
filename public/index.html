@@ -9,6 +9,7 @@
   <link rel="icon" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="style.css" />
+  <script>document.documentElement.dataset.theme = localStorage.getItem("routine-theme") || "classic";</script>
   <script src="config.js"></script>
   <script type="module" src="app.js"></script>
 </head>
@@ -34,7 +35,23 @@
   </main>
 
   <!-- App -->
-  <div id="view-app" class="view" hidden>
+  <div id="view-app" class="view app-shell" hidden>
+    <aside id="sidebar" class="sidebar dash-only">
+      <div class="brand"><img src="icons/icon-192.png" alt="" /><div><b>Daily Routine</b><div class="muted small" id="side-email"></div></div></div>
+      <div class="side-h">Main menu</div>
+      <button class="side-link active" data-tab="today"><span>🏠</span> Today</button>
+      <button class="side-link" data-tab="routine"><span>🗓️</span> Routine</button>
+      <div class="side-h">Sections</div>
+      <a class="side-link" href="#weather"><span>🌤️</span> Weather</a>
+      <a class="side-link" href="#shopping"><span>🛒</span> Shopping list</a>
+      <a class="side-link" href="#food"><span>🍽️</span> Meal plan</a>
+      <a class="side-link" href="#birthdays"><span>🎂</span> Birthdays</a>
+      <a class="side-link" href="#sports"><span>⚽</span> Sport</a>
+      <a class="side-link" href="#stocks"><span>📈</span> Stocks</a>
+      <div class="side-h">Workspace</div>
+      <button class="side-link" data-tab="settings"><span>⚙️</span> Settings</button>
+    </aside>
+    <div class="main">
     <header class="top">
       <div>
         <h1 id="today-title">Today</h1>
@@ -47,14 +64,25 @@
     </header>
 
     <section id="tab-today" class="tab">
-      <a id="weather-card" class="card weather-card" href="#weather"></a>
-      <div id="summary-card" class="card summary" hidden>
-        <h2>Morning summary</h2>
-        <div id="summary-text"></div>
+      <div id="stat-row" class="stat-row dash-only"></div>
+      <div class="today-grid">
+        <div class="col-main">
+          <a id="weather-card" class="card weather-card" href="#weather"></a>
+          <div id="summary-card" class="card summary" hidden>
+            <h2>Morning summary</h2>
+            <div id="summary-text"></div>
+          </div>
+          <div class="routine-box">
+            <h3 class="section-h">Today's routine</h3>
+            <ul id="today-list" class="list"></ul>
+            <p id="today-empty" class="empty" hidden>Nothing scheduled today. Add items in <b>Routine</b>.</p>
+          </div>
+        </div>
+        <div class="col-side card dash-only" id="coming-up">
+          <div class="row"><h2 class="grow">Coming up</h2></div>
+          <div id="coming-up-list" class="activity"></div>
+        </div>
       </div>
-      <h3 class="section-h">Today's routine</h3>
-      <ul id="today-list" class="list"></ul>
-      <p id="today-empty" class="empty" hidden>Nothing scheduled today. Add items in <b>Routine</b>.</p>
       <div id="section-cards" class="section-grid"></div>
     </section>
 
@@ -65,6 +93,16 @@
     </section>
 
     <section id="tab-settings" class="tab" hidden>
+      <div class="card">
+        <h2>Appearance</h2>
+        <label>Theme
+          <select id="theme-select">
+            <option value="classic">Classic (light, follows your device)</option>
+            <option value="dashboard">Dashboard (dark)</option>
+          </select>
+        </label>
+        <p class="muted small">Saved on this device.</p>
+      </div>
       <div class="card">
         <h2>Reminders on this device</h2>
         <p class="muted" id="push-status">Checking…</p>
@@ -87,6 +125,7 @@
         <button id="sign-out">Sign out</button>
       </div>
     </section>
+    </div>
 
     <nav class="tabs">
       <button data-tab="today" class="active">Today</button>

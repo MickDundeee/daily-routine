@@ -1,6 +1,6 @@
 // Service worker: makes the app installable and work offline,
 // and shows reminders even when the app is closed.
-const CACHE = "routine-v3";
+const CACHE = "routine-v4";
 const SHELL = [
   "./",
   "index.html",
