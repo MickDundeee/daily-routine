@@ -318,3 +318,16 @@ a.sport-line:hover { text-decoration: underline; }
 .sport-line .muted { margin-left: .35rem; }
 @media (min-width: 900px) { html[data-theme="dashboard"] #sport-box { margin: 0; } }
 .sport-line .res { height: 1.15rem; min-width: 1.4rem; font-size: .65rem; vertical-align: middle; }
+
+/* AI news */
+#news-box { margin-top: .75rem; }
+#news-box h2 { font-size: 1rem; }
+.news-line { display: block; color: inherit; text-decoration: none; font-size: .9rem; padding: .45rem 0; border-top: 1px solid var(--line); }
+.news-line:first-child { border-top: none; }
+.news-line:hover { text-decoration: underline; }
+.news-line .muted { display: block; margin-top: .1rem; }
+.news-sum { opacity: .8; margin: .15rem 0; }
+@media (min-width: 900px) {
+  html[data-theme="dashboard"] #news-box { margin: 0; }
+  html[data-theme="dashboard"] .section-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

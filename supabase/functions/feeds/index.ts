@@ -124,17 +124,59 @@ function decode(s: string) {
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
 }
+const FEED_HOSTS = ["feeds.bbci.co.uk", "news.google.com", "www.theverge.com", "techcrunch.com"];
+const strip = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+function parseFeed(xml: string) {
+  const rssItems = [...xml.matchAll(/<item[\s>]([\s\S]*?)<\/item>/g)];
+  const blocks = rssItems.length ? rssItems : [...xml.matchAll(/<entry[\s>]([\s\S]*?)<\/entry>/g)];
+  return blocks.map((m) => {
+    const get = (tag: string) => decode(m[1].match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`))?.[1] ?? "");
+    const link = get("link") || (m[1].match(/<link[^>]*href="([^"]+)"/)?.[1] ?? "");
+    let title = get("title"), source = get("source");
+    if (source && title.endsWith(" - " + source)) title = title.slice(0, -(source.length + 3));
+    return {
+      title, link: decode(link), source,
+      summary: strip(get("description") || get("summary")).slice(0, 280),
+      date: get("pubDate") || get("published") || get("updated"),
+    };
+  });
+}
 async function rss(url: string) {
   const u = new URL(url);
-  if (u.protocol !== "https:" || u.hostname !== "feeds.bbci.co.uk") throw new Error("feed not allowed");
+  if (u.protocol !== "https:" || !FEED_HOSTS.includes(u.hostname)) throw new Error("feed not allowed");
   const r = await fetch(u, { headers: UA });
   if (!r.ok) throw new Error("feed answered " + r.status);
-  const xml = await r.text();
-  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8).map((m) => {
-    const get = (tag: string) => decode(m[1].match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1] ?? "");
-    return { title: get("title"), summary: get("description"), link: get("link"), date: get("pubDate") };
-  });
-  return items;
+  return parseFeed(await r.text()).slice(0, 15);
+}
+
+// ---------- AI news ----------
+const GN = (q: string) =>
+  `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-GB&gl=GB&ceid=GB:en`;
+const VIDEO_WORDS = /\b(video|sora|veo|runway|kling|pika|luma|hailuo|minimax|seedance|wan ?2|text-to-video|image-to-video|film|filmmak|animation)\b/i;
+const NEWS_FEEDS: Record<string, { name: string; url: string; filter?: RegExp }[]> = {
+  video: [
+    { name: "Google News", url: GN('("AI video" OR "video generation" OR "video model" OR Sora OR "Google Veo" OR "Runway AI" OR Kling OR "Luma AI" OR "Pika Labs") when:7d') },
+    { name: "The Verge", url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", filter: VIDEO_WORDS },
+    { name: "TechCrunch", url: "https://techcrunch.com/category/artificial-intelligence/feed/", filter: VIDEO_WORDS },
+  ],
+  ai: [
+    { name: "The Verge", url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml" },
+    { name: "TechCrunch", url: "https://techcrunch.com/category/artificial-intelligence/feed/" },
+  ],
+};
+async function news(topic: string) {
+  const feeds = NEWS_FEEDS[topic];
+  if (!feeds) throw new Error("unknown topic");
+  const lists = await Promise.all(feeds.map((f) =>
+    cached("r:" + f.url, 900_000, () => rss(f.url)).then((items) =>
+      items.filter((i) => !f.filter || f.filter.test(i.title + " " + i.summary)).map((i) => ({ ...i, source: i.source || f.name }))
+    ).catch(() => [])
+  ));
+  const seen = new Set<string>();
+  return lists.flat()
+    .filter((i) => { const k = i.title.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60); if (!i.title || seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0))
+    .slice(0, 20);
 }
 
 Deno.serve(async (req) => {
@@ -159,6 +201,8 @@ Deno.serve(async (req) => {
         return reply(await cached(`t:${body.league}:${body.id}`, 300_000, () => team(body.league, String(body.id))));
       case "teams":
         return reply(await cached("ts:" + body.league, 86400_000, () => teams(String(body.league))));
+      case "news":
+        return reply(await cached("n:" + body.topic, 900_000, () => news(String(body.topic))));
       case "rss":
         return reply(await cached("r:" + body.url, 600_000, () => rss(String(body.url))));
       default:

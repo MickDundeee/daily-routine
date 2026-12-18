@@ -32,6 +32,7 @@ const SECTION_META = {
   sports: { title: "Sport", icon: "⚽" },
   shopping: { title: "Shopping list", icon: "🛒" },
   food: { title: "Meal plan", icon: "🍽️" },
+  news: { title: "AI news", icon: "🤖" },
 };
 export const SECTION_NAMES = Object.keys(SECTION_META);
 export const sectionLabel = (s) => (SECTION_META[s] ? `${SECTION_META[s].icon} ${SECTION_META[s].title}` : "");
@@ -678,20 +679,21 @@ async function foodPanel(body) {
 // =====================================================================
 // Cards on the Today screen + panel routing
 // =====================================================================
-const CARD_RENDER = { stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
-const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel };
+const CARD_RENDER = { news: newsCard, stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
+const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel };
 
 export function renderCards(state = {}) {
   weatherCard(document.getElementById("weather-card"));
   const grid = document.getElementById("section-cards");
   grid.replaceChildren();
-  for (const name of ["shopping", "food", "birthdays", "sports", "stocks"]) {
+  for (const name of ["shopping", "food", "birthdays", "sports", "stocks", "news"]) {
     const body = h("div", { class: "card-body" }, h("div", { class: "muted small" }, "…"));
     grid.append(h("a", { class: "card section-card", href: "#" + name },
       h("div", { class: "card-head" }, SECTION_META[name].icon, " ", SECTION_META[name].title), body));
     CARD_RENDER[name](body).catch?.((e) => body.replaceChildren(h("div", { class: "muted small" }, e.message)));
   }
   renderSportBox().catch((e) => console.warn("sport box", e));
+  renderNewsBox().catch((e) => console.warn("news box", e));
   if (document.documentElement.dataset.theme === "dashboard") {
     renderStats(state).catch((e) => console.warn("stats", e));
     renderComingUp(state).catch((e) => console.warn("coming up", e));
@@ -905,4 +907,52 @@ async function renderSportBox() {
     }
   }));
   list.replaceChildren(...groups);
+}
+
+// ---------- AI news (generative video first) ----------
+const newsCache = {};
+async function getNews(topic) {
+  const c = newsCache[topic];
+  if (c && Date.now() - c.at < 10 * 60_000) return c.items;
+  const items = await ctx.store.feeds({ type: "news", topic });
+  newsCache[topic] = { at: Date.now(), items };
+  return items;
+}
+const newsLine = (it, cls = "sport-line") =>
+  h("a", { class: cls, href: it.link, target: "_blank", rel: "noopener", title: it.title }, it.title,
+    h("span", { class: "muted small" }, [it.source, ago(it.date)].filter(Boolean).join(" · ")));
+
+async function newsCard(el) {
+  const items = (await getNews("video")).slice(0, 2);
+  el.replaceChildren(...(items.length ? items.map((it) => h("div", { class: "small ellipsis" }, "🎬 " + it.title)) : [h("div", { class: "muted small" }, "No video news right now")]));
+}
+
+async function renderNewsBox() {
+  const list = document.getElementById("news-box-list");
+  if (!list) return;
+  try {
+    const items = (await getNews("video")).slice(0, 4);
+    list.replaceChildren(...(items.length ? items.map((it) => newsLine(it, "news-line")) : [h("div", { class: "muted small" }, "No video news right now")]));
+  } catch {
+    list.replaceChildren(h("div", { class: "muted small" }, "Couldn't load right now"));
+  }
+}
+
+async function newsPanel(body) {
+  body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  const block = async (title, topic, n) => {
+    try {
+      const items = (await getNews(topic)).slice(0, n);
+      return h("div", { class: "card" }, h("h3", {}, title), h("ul", { class: "news" }, items.map((it) =>
+        h("li", {}, h("a", { href: it.link, target: "_blank", rel: "noopener" }, it.title),
+          it.summary ? h("div", { class: "small news-sum" }, it.summary) : "",
+          h("div", { class: "muted small" }, [it.source, ago(it.date)].filter(Boolean).join(" · "))))));
+    } catch (e) {
+      return h("div", { class: "card" }, h("h3", {}, title), h("p", { class: "msg" }, e.message));
+    }
+  };
+  body.replaceChildren(
+    await block("🎬 Generative video", "video", 12),
+    await block("🤖 AI in general", "ai", 8),
+    h("p", { class: "muted small center" }, "Headlines from Google News, The Verge and TechCrunch. Updated every 15 minutes."));
 }
