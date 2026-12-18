@@ -34,6 +34,7 @@ const SECTION_META = {
   food: { title: "Meal plan", icon: "🍽️" },
   news: { title: "AI news", icon: "🤖" },
   household: { title: "Household", icon: "🏠" },
+  calendar: { title: "Calendar", icon: "📅" },
 };
 export const SECTION_NAMES = Object.keys(SECTION_META);
 export const sectionLabel = (s) => (SECTION_META[s] ? `${SECTION_META[s].icon} ${SECTION_META[s].title}` : "");
@@ -684,7 +685,7 @@ async function foodPanel(body) {
 // Cards on the Today screen + panel routing
 // =====================================================================
 const CARD_RENDER = { household: householdCard, news: newsCard, stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
-const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel };
+const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel, calendar: calendarPanel };
 
 export function renderCards(state = {}) {
   weatherCard(document.getElementById("weather-card"));
@@ -842,6 +843,7 @@ async function renderComingUp({ items = [], done = new Set() } = {}) {
 }
 
 export async function openPanel(name) {
+  if (name === "calendar") calState.data = null;
   const panel = document.getElementById("panel");
   if (!PANELS[name]) {
     panel.hidden = true;
@@ -1102,3 +1104,146 @@ async function householdPanel(body) {
   body.replaceChildren(binsCard, changesCard, h("h3", { class: "section-h", style: "margin-top:1rem" }, "🛒 Shopping list"), shop);
   await shoppingPanel(shop);
 }
+
+// ---------- Calendar: everything the app knows, by day ----------
+const CAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const calState = { month: null, selected: null, data: null };
+
+async function loadCalendarData() {
+  const [items, birthdays, bins, meals, events, follows] = await Promise.all([
+    ctx.store.listItems().catch(() => []),
+    ctx.store.list("birthdays").catch(() => []),
+    loadBinData(),
+    ctx.store.list("meals").catch(() => []),
+    ctx.store.list("events").catch(() => []),
+    ctx.store.list("sports_follows").catch(() => []),
+  ]);
+  let fixtures = [];
+  await Promise.all(follows.filter((f) => f.league !== "rss").map(async (f) => {
+    try {
+      const t = await ctx.store.feeds({ type: "team", league: f.league, id: f.team_id });
+      fixtures.push(...[...t.recent, ...t.upcoming].map((e) => ({ ...e, team: f.team_name })));
+    } catch { /* offline */ }
+  }));
+  return { items, birthdays, bins, meals, events, fixtures };
+}
+
+// collection dates for one bin between two days (inclusive), with holiday moves applied
+function binDatesBetween(b, fromIso, toIso) {
+  const moved = new Map(binChanges.map((c) => [c.from_date, c.to_date]));
+  const period = 7 * (b.every_weeks || 1);
+  let d = nextCollection(b, isoOf(dayNum(fromIso) - 14));
+  const out = [];
+  while (d <= isoOf(dayNum(toIso) + 14)) {
+    const eff = moved.get(d) || d;
+    if (eff >= fromIso && eff <= toIso) out.push(eff);
+    d = isoOf(dayNum(d) + period);
+  }
+  return out;
+}
+
+function eventsByDay(data, fromIso, toIso) {
+  const map = new Map();
+  const add = (iso, e) => { if (iso < fromIso || iso > toIso) return; if (!map.has(iso)) map.set(iso, []); map.get(iso).push(e); };
+  for (let n = dayNum(fromIso); n <= dayNum(toIso); n++) {
+    const iso = isoOf(n);
+    const d = new Date(`${iso}T12:00`);
+    const wd = ((d.getDay() + 6) % 7) + 1;
+    for (const it of data.items) if (it.days?.includes(wd))
+      add(iso, { kind: "routine", time: it.remind_time, title: it.title, icon: "⏰", color: "#3b82f6", grid: false, href: it.section ? "#" + it.section : null });
+    for (const b of data.birthdays) {
+      let m = b.month, dd = b.day;
+      const leap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+      if (m === 2 && dd === 29 && !leap(d.getFullYear())) { m = 3; dd = 1; }
+      if (d.getMonth() + 1 === m && d.getDate() === dd) {
+        const age = b.year ? ` (${d.getFullYear() - b.year})` : "";
+        add(iso, { kind: "birthday", title: `${b.name}'s birthday${age}`, icon: "🎂", color: "#8b5cf6", grid: true, href: "#birthdays" });
+      }
+    }
+  }
+  const binsOn = new Map();
+  for (const b of data.bins) for (const iso of binDatesBetween(b, fromIso, toIso)) {
+    if (!binsOn.has(iso)) binsOn.set(iso, []);
+    binsOn.get(iso).push(b.name);
+  }
+  for (const [iso, names] of binsOn) add(iso, { kind: "bins", title: "Bins: " + names.join(", "), icon: "🗑️", color: "#64748b", grid: true, href: "#household" });
+  for (const m of data.meals) add(m.day, { kind: "meal", title: `${m.slot === "dinner" ? "Dinner" : m.slot}: ${m.name}`, icon: "🍽️", color: "#f97316", grid: false, href: "#food" });
+  for (const f of data.fixtures) {
+    const dt = new Date(f.date);
+    const score = f.completed ? " " + f.teams.map((x) => x.score).join("–") : "";
+    add(todayKey(dt), { kind: "sport", time: dt.toTimeString().slice(0, 5), title: f.teams.map((x) => x.short).join(" v ") + score, icon: "⚽", color: "#22c55e", grid: true, href: "#sports" });
+  }
+  for (const ev of data.events) add(ev.date, { kind: "event", time: ev.time ? String(ev.time).slice(0, 5) : null, title: ev.title, notes: ev.notes, icon: "📌", color: "#ef4444", grid: true, event: ev });
+  for (const list of map.values()) list.sort((a, b) => (a.time || "00:00").localeCompare(b.time || "00:00"));
+  return map;
+}
+
+function eventForm(body, ev, date) {
+  formDialog({
+    title: ev ? "Edit event" : "Add an event",
+    fields: [
+      { name: "title", label: "What", required: true, value: ev?.title || "", placeholder: "e.g. Dentist" },
+      { name: "date", label: "Date", type: "date", required: true, value: ev?.date || date || todayKey() },
+      { name: "time", label: "Time (optional)", type: "time", value: ev?.time ? String(ev.time).slice(0, 5) : "" },
+      { name: "notes", label: "Notes", type: "textarea", value: ev?.notes || "" },
+    ],
+    onSave: async (v) => {
+      const row = { title: v.title.trim(), date: v.date, time: v.time || null, notes: v.notes?.trim() || null };
+      if (ev) await ctx.store.update("events", ev.id, row); else await ctx.store.insert("events", row);
+      calState.data = null; calState.selected = row.date;
+      calendarPanel(body);
+    },
+    onDelete: ev ? async () => { await ctx.store.remove("events", ev.id); calState.data = null; calendarPanel(body); } : null,
+  });
+}
+
+async function calendarPanel(body) {
+  const today = todayKey();
+  if (!calState.month) { const n = new Date(); calState.month = new Date(n.getFullYear(), n.getMonth(), 1); }
+  if (!calState.selected) calState.selected = today;
+  if (!calState.data) {
+    body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+    calState.data = await loadCalendarData();
+  }
+  const m0 = calState.month;
+  const first = new Date(m0.getFullYear(), m0.getMonth(), 1);
+  const gridStart = new Date(first); gridStart.setDate(1 - ((first.getDay() + 6) % 7));
+  const cells = [...Array(42)].map((_, i) => { const d = new Date(gridStart); d.setDate(gridStart.getDate() + i); return d; });
+  const fromIso = todayKey(cells[0]), toIso = todayKey(cells[41]);
+  const byDay = eventsByDay(calState.data, fromIso, toIso);
+  const go = (delta) => { calState.month = new Date(m0.getFullYear(), m0.getMonth() + delta, 1); calendarPanel(body); };
+
+  const head = h("div", { class: "cal-head" },
+    h("button", { class: "icon-btn", title: "Previous month", onclick: () => go(-1) }, "‹"),
+    h("h3", { class: "grow center" }, `${CAL_MONTHS[m0.getMonth()]} ${m0.getFullYear()}`),
+    h("button", { class: "icon-btn", title: "Next month", onclick: () => go(1) }, "›"),
+    h("button", { onclick: () => { const n = new Date(); calState.month = new Date(n.getFullYear(), n.getMonth(), 1); calState.selected = today; calendarPanel(body); } }, "Today"));
+  const grid = h("div", { class: "cal-grid" },
+    ...["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => h("div", { class: "cal-dow" }, d)),
+    ...cells.map((d) => {
+      const iso = todayKey(d);
+      const evs = (byDay.get(iso) || []).filter((e) => e.grid);
+      const cls = ["cal-cell", d.getMonth() !== m0.getMonth() ? "other" : "", iso === today ? "today" : "", iso === calState.selected ? "sel" : ""].join(" ");
+      return h("button", { class: cls, type: "button", onclick: () => { calState.selected = iso; if (d.getMonth() !== m0.getMonth()) calState.month = new Date(d.getFullYear(), d.getMonth(), 1); calendarPanel(body); } },
+        h("span", { class: "cal-num" }, d.getDate()),
+        h("span", { class: "cal-evs" }, ...evs.slice(0, 3).map((e) => h("span", { class: "cal-ev", style: `--c:${e.color}`, title: e.title }, h("span", { class: "cal-ev-icon" }, e.icon), h("span", { class: "cal-ev-text" }, e.title))),
+          evs.length > 3 ? h("span", { class: "cal-more" }, `+${evs.length - 3}`) : ""));
+    }));
+  const sel = calState.selected;
+  const dayEvents = eventsByDay(calState.data, sel, sel).get(sel) || [];
+  const selDate = new Date(`${sel}T12:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const dayCard = h("div", { class: "card" },
+    h("div", { class: "row" }, h("h3", { class: "grow" }, selDate), h("button", { onclick: () => eventForm(body, null, sel) }, "+ Add event")),
+    dayEvents.length
+      ? h("div", { class: "activity" }, ...dayEvents.map((e) => h(e.href || e.event ? "a" : "div", {
+          class: "act", href: e.href || undefined,
+          onclick: e.event ? (ev) => { ev.preventDefault(); eventForm(body, e.event); } : undefined,
+        },
+          h("span", { class: "act-icon", style: `background:${e.color}` }, e.icon),
+          h("div", { class: "grow" }, h("div", { class: "act-title ellipsis" }, e.title), e.notes ? h("div", { class: "muted small ellipsis" }, e.notes) : ""),
+          e.time ? h("div", { class: "muted small act-when" }, e.time) : "")))
+      : h("p", { class: "muted small" }, "Nothing on this day."));
+  body.replaceChildren(h("div", { class: "card cal-card" }, head, grid), dayCard,
+    h("p", { class: "muted small center" }, "Shows your events, birthdays, bin days, Spurs games and meals. Routine items and meals are listed under each day."));
+}
+export function resetCalendar() { calState.data = null; }

@@ -351,3 +351,27 @@ a.sport-line:hover { text-decoration: underline; }
   html[data-theme="dashboard"] .widget { grid-column: span var(--span, 4); }
   html[data-theme="dashboard"] .w-btn.w-width { display: inline-block; }
 }
+
+/* ---------- Calendar ---------- */
+.date-link { display: inline-block; color: var(--muted); text-decoration: none; border-bottom: 1px dashed currentColor; margin-top: .15rem; }
+.date-link::after { content: " 📅"; font-size: .85em; }
+.date-link:hover { color: var(--text); }
+.cal-head { display: flex; align-items: center; gap: .4rem; margin-bottom: .6rem; }
+.cal-head h3 { margin: 0; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal-dow { font-size: .72rem; color: var(--muted); text-align: center; padding: .2rem 0; }
+.cal-cell { all: unset; box-sizing: border-box; min-height: 64px; padding: .25rem; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; cursor: pointer; min-width: 0; overflow: hidden; }
+.cal-cell.other { opacity: .45; }
+.cal-cell.today .cal-num { background: var(--accent); color: #fff; border-radius: 999px; padding: 0 .4rem; }
+.cal-cell.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
+.cal-num { font-size: .8rem; font-weight: 600; align-self: flex-start; }
+.cal-evs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.cal-ev { display: inline-flex; align-items: center; gap: 2px; font-size: .68rem; line-height: 1.2; min-width: 0; max-width: 100%; }
+.cal-ev-text { display: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-more { font-size: .65rem; color: var(--muted); }
+@media (min-width: 700px) {
+  .cal-cell { min-height: 92px; }
+  .cal-evs { flex-direction: column; flex-wrap: nowrap; }
+  .cal-ev { background: color-mix(in srgb, var(--c) 18%, transparent); border-left: 3px solid var(--c); border-radius: 4px; padding: 1px 4px; width: 100%; box-sizing: border-box; }
+  .cal-ev-text { display: inline; }
+}
