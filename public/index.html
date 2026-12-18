@@ -36,12 +36,13 @@
 
   <!-- App -->
   <div id="view-app" class="view app-shell" hidden>
-    <aside id="sidebar" class="sidebar dash-only">
+    <aside id="sidebar" class="menu-pop" hidden>
       <div class="brand"><img src="icons/icon-192.png" alt="" /><div><b>Daily Routine</b><div class="muted small" id="side-email"></div></div></div>
       <div class="side-h">Main menu</div>
       <button class="side-link active" data-tab="today"><span>🏠</span> Today</button>
       <button class="side-link" data-tab="routine"><span>🗓️</span> Routine</button>
       <div class="side-h">Sections</div>
+      <a class="side-link" href="#news"><span>📰</span> News</a>
       <a class="side-link" href="#weather"><span>🌤️</span> Weather</a>
       <a class="side-link" href="#calendar"><span>📅</span> Calendar</a>
       <a class="side-link" href="#household"><span>🏠</span> Household</a>
@@ -49,7 +50,6 @@
       <a class="side-link" href="#food"><span>🍽️</span> Meal plan</a>
       <a class="side-link" href="#birthdays"><span>🎂</span> Birthdays</a>
       <a class="side-link" href="#sports"><span>⚽</span> Sport</a>
-      <a class="side-link" href="#news"><span>🤖</span> AI news</a>
       <a class="side-link" href="#stocks"><span>📈</span> Stocks</a>
       <div class="side-h">Workspace</div>
       <button class="side-link" data-tab="settings"><span>⚙️</span> Settings</button>
@@ -60,54 +60,27 @@
         <h1 id="today-title">Today</h1>
         <a id="today-date" class="muted date-link" href="#calendar" title="Open calendar"></a>
       </div>
-      <div class="progress" id="progress" aria-label="Progress today">
+      <div class="top-right">
+      <button type="button" class="progress" id="progress" aria-label="Today's routine" title="Today's routine" data-tab="routine">
         <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" class="track" /><circle cx="18" cy="18" r="15.5" class="bar" id="progress-bar" /></svg>
         <span id="progress-text">0/0</span>
+      </button>
+      <button type="button" id="menu-btn" class="menu-btn" aria-label="Menu" title="Menu">☰</button>
       </div>
     </header>
 
     <section id="tab-today" class="tab">
-      <div id="stat-row" class="stat-row"></div>
       <div class="board-bar"><div id="board-tray" class="board-tray"></div><button type="button" id="arrange-btn" class="pill">✎ Arrange</button></div>
       <div id="board" class="board">
-        <div class="widget" data-w="summary">
-          <div id="summary-card" class="card summary" hidden>
-            <h2>Morning summary</h2>
-            <div id="summary-text"></div>
-          </div>
-        </div>
-        <div class="widget" data-w="weather"><a id="weather-card" class="card weather-card" href="#weather"></a></div>
-        <div class="widget" data-w="coming">
-          <div class="card" id="coming-up">
-            <div class="row"><h2 class="grow">Coming up</h2></div>
-            <div id="coming-up-list" class="activity"></div>
-          </div>
-        </div>
-        <div class="widget" data-w="routine">
-          <div class="routine-box">
-            <h3 class="section-h">Today's routine</h3>
-            <ul id="today-list" class="list"></ul>
-            <p id="today-empty" class="empty" hidden>Nothing scheduled today. Add items in <b>Routine</b>.</p>
-          </div>
-        </div>
-        <div class="widget" data-w="sport">
-          <div class="card" id="sport-box">
-            <div class="row"><h2 class="grow">Sport</h2><a class="muted small" href="#sports">All sport ›</a></div>
-            <div id="sport-box-list" class="sport-list"><div class="muted small">Loading…</div></div>
-          </div>
-        </div>
-        <div class="widget" data-w="news">
-          <div class="card" id="news-box">
-            <div class="row"><h2 class="grow">AI video news</h2><a class="muted small" href="#news">All AI news ›</a></div>
-            <div id="news-box-list" class="sport-list"><div class="muted small">Loading…</div></div>
-          </div>
-        </div>
-        <div class="widget" data-w="stocks"><a class="card section-card" href="#stocks"><div class="card-head">📈 Stocks</div><div class="card-body" id="card-stocks"><div class="muted small">…</div></div></a></div>
-        <div class="widget" data-w="household"><a class="card section-card" href="#household"><div class="card-head">🏠 Household</div><div class="card-body" id="card-household"><div class="muted small">…</div></div></a></div>
-        <div class="widget" data-w="shopping"><a class="card section-card" href="#shopping"><div class="card-head">🛒 Shopping list</div><div class="card-body" id="card-shopping"><div class="muted small">…</div></div></a></div>
-        <div class="widget" data-w="food"><a class="card section-card" href="#food"><div class="card-head">🍽️ Meal plan</div><div class="card-body" id="card-food"><div class="muted small">…</div></div></a></div>
-        <div class="widget" data-w="birthdays"><a class="card section-card" href="#birthdays"><div class="card-head">🎂 Birthdays</div><div class="card-body" id="card-birthdays"><div class="muted small">…</div></div></a></div>
+        <div class="widget" data-w="news"><a class="stat sec" href="#news" id="sec-news"><div class="stat-label">📰 News</div><div class="sec-lines"><div class="sec-line">Loading…</div></div></a></div>
+        <div class="widget" data-w="calendar"><a class="stat sec" href="#calendar" id="sec-calendar"><div class="stat-label">📅 Calendar</div><div class="sec-lines"><div class="sec-line">Loading…</div></div></a></div>
+        <div class="widget" data-w="weather"><a class="stat sec" href="#weather" id="sec-weather"><div class="stat-label">🌤️ Weather</div><div class="sec-lines"><div class="sec-line">Loading…</div></div></a></div>
+        <div class="widget" data-w="sports"><a class="stat sec" href="#sports" id="sec-sports"><div class="stat-label">⚽ Sports</div><div class="sec-lines"><div class="sec-line">Loading…</div></div></a></div>
+        <div class="widget" data-w="household"><a class="stat sec" href="#household" id="sec-household"><div class="stat-label">🏠 Household</div><div class="sec-lines"><div class="sec-line">Loading…</div></div></a></div>
+        <div class="widget" data-w="stocks"><a class="stat sec" href="#stocks" id="sec-stocks"><div class="stat-label">📈 Stocks</div><div class="sec-lines"><div class="sec-line">Loading…</div></div></a></div>
       </div>
+      <!-- today's checklist lives on the Routine page now; kept here (hidden) for the progress ring -->
+      <div hidden><ul id="today-list"></ul><p id="today-empty"></p><div id="summary-card"><div id="summary-text"></div></div></div>
     </section>
 
     <section id="tab-routine" class="tab" hidden>

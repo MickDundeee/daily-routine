@@ -197,6 +197,14 @@ function setTab(name) {
 }
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 
+// ---------------- menu (replaces the sidebar) ----------------
+const menu = $("#sidebar"), menuBtn = $("#menu-btn");
+const closeMenu = () => { menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); };
+menuBtn.addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; menuBtn.setAttribute("aria-expanded", String(!menu.hidden)); });
+menu.addEventListener("click", (e) => { if (e.target.closest("a, button")) closeMenu(); });
+document.addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== menuBtn) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
 // ---------------- theme ----------------
 const textSelect = $("#text-select");
 textSelect.value = document.documentElement.dataset.text || "small";

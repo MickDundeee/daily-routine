@@ -3,26 +3,21 @@
 // follows you to other devices.
 
 const WIDGETS = {
-  summary: "Morning summary",
+  news: "News",
+  calendar: "Calendar",
   weather: "Weather",
-  coming: "Coming up",
-  routine: "Today's routine",
-  sport: "Sport",
-  news: "AI video news",
-  stocks: "Stocks",
+  sports: "Sports",
   household: "Household",
-  shopping: "Shopping list",
-  food: "Meal plan",
-  birthdays: "Birthdays",
+  stocks: "Stocks",
 };
 const DEFAULT = {
-  v: 1,
-  order: ["summary", "weather", "coming", "routine", "sport", "news", "stocks", "household", "food", "birthdays", "shopping"],
-  w: { summary: 12, weather: 8, coming: 4, routine: 8, sport: 4, news: 6, stocks: 6, household: 4, shopping: 4, food: 4, birthdays: 4 },
+  v: 2,
+  order: ["news", "calendar", "weather", "sports", "household", "stocks"],
+  w: { news: 4, calendar: 4, weather: 4, sports: 4, household: 4, stocks: 4 },
   h: {},
-  hidden: ["shopping"],
+  hidden: [],
 };
-const COLS = 12, MIN_W = 3, MIN_H = 120, MAX_H = 1400;
+const COLS = 12, MIN_W = 3, MIN_H = 110, MAX_H = 1400;
 const KEY = "routine-layout";
 
 let store, board, layout, saveTimer, editing = false;
@@ -30,21 +25,16 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 
 function normalise(l) {
   const out = clone(DEFAULT);
-  if (l && typeof l === "object") {
+  if (l && typeof l === "object" && l.v === DEFAULT.v) {
     const known = (id) => id in WIDGETS;
     if (Array.isArray(l.order)) {
       out.order = l.order.filter(known);
       // boxes added since this layout was saved go where they'd be in the default layout
-      for (const id of DEFAULT.order) if (!out.order.includes(id)) {
-        const at = id === "household" ? out.order.indexOf("shopping") : -1;
-        if (at >= 0) out.order.splice(at, 0, id); else out.order.push(id);
-      }
+      for (const id of DEFAULT.order) if (!out.order.includes(id)) out.order.push(id);
     }
     if (l.w) for (const [k, v] of Object.entries(l.w)) if (known(k)) out.w[k] = Math.min(COLS, Math.max(MIN_W, Math.round(+v) || out.w[k]));
     if (l.h) for (const [k, v] of Object.entries(l.h)) if (known(k) && +v) out.h[k] = Math.min(MAX_H, Math.max(MIN_H, Math.round(+v)));
     if (Array.isArray(l.hidden)) out.hidden = l.hidden.filter(known);
-    // Household now holds the shopping list, so the separate box starts hidden
-    if (Array.isArray(l.order) && !l.order.includes("household") && !out.hidden.includes("shopping")) out.hidden.push("shopping");
   }
   return out;
 }

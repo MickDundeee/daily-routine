@@ -688,16 +688,7 @@ async function foodPanel(body) {
 const CARD_RENDER = { household: householdCard, news: newsCard, stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
 const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel, calendar: calendarPanel };
 
-export function renderCards(state = {}) {
-  weatherCard(document.getElementById("weather-card"));
-  for (const name of ["household", "shopping", "food", "birthdays", "stocks"]) {
-    const body = document.getElementById("card-" + name);
-    if (!body) continue;
-    CARD_RENDER[name](body).catch?.((e) => body.replaceChildren(h("div", { class: "muted small" }, e.message)));
-  }
-  renderSportBox().catch((e) => console.warn("sport box", e));
-  renderNewsBox().catch((e) => console.warn("news box", e));
-  renderComingUp(state).catch((e) => console.warn("coming up", e));
+export function renderCards() {
   renderStats().catch((e) => console.warn("sections", e));
 }
 
@@ -752,7 +743,7 @@ const SEC_BUILD = {
     const items = await getNews("video");
     const fresh = items.filter((i) => Date.now() - new Date(i.date) < 86400_000).length;
     return { icon: "📰", label: "News", value: fresh, unit: "new today", href: "#news",
-      lines: items.slice(0, 2).map((i) => i.title), foot: "AI and generative video" };
+      lines: items.slice(0, 8).map((i) => i.title), foot: "AI and generative video" };
   },
   async calendar() {
     const data = await loadCalendarData();
@@ -764,10 +755,10 @@ const SEC_BUILD = {
       if (iso <= today) continue;
       const seen = new Set();
       for (const e of evs.filter((e) => e.grid)) { if (seen.has(e.title)) continue; seen.add(e.title); next.push(`${shortDay(iso + "T12:00")} · ${e.icon} ${e.title}`); }
-      if (next.length >= 2) break;
+      if (next.length >= 8) break;
     }
     return { icon: "📅", label: "Calendar", value: todays.length, unit: todays.length === 1 ? "thing today" : "things today", href: "#calendar",
-      lines: next.slice(0, 2), foot: todays.length ? todays.map((e) => e.title).join(" · ") : "Nothing else on today" };
+      lines: next.slice(0, 8), foot: todays.length ? todays.map((e) => e.title).join(" · ") : "Nothing else on today" };
   },
   async weather() {
     const w = await getWeather();
@@ -777,7 +768,8 @@ const SEC_BUILD = {
     const rainAt = hr.precipitation_probability.slice(i0, i0 + 12).findIndex((p) => p >= 50);
     return { icon: wx(w.data.current.weather_code)[0], label: "Weather", value: `${Math.round(w.data.current.temperature_2m)}°`, unit: wx(w.data.current.weather_code)[1],
       chart: bars(temps.map((t) => t - Math.min(...temps) + 1), C.purple), href: "#weather",
-      lines: [rainAt >= 0 ? `Rain likely from ${hr.time[i0 + rainAt].slice(11, 16)}` : "No rain expected in the next 12 hours"],
+      lines: [rainAt >= 0 ? `Rain likely from ${hr.time[i0 + rainAt].slice(11, 16)}` : "No rain expected in the next 12 hours",
+        ...d.time.slice(1, 6).map((t, i) => `${new Date(t + "T12:00").toLocaleDateString("en-GB", { weekday: "short" })} ${wx(d.weather_code[i + 1])[0]} ${Math.round(d.temperature_2m_max[i + 1])}° / ${Math.round(d.temperature_2m_min[i + 1])}° · rain ${d.precipitation_probability_max[i + 1] ?? 0}%`)],
       foot: `H ${Math.round(d.temperature_2m_max[0])}° · L ${Math.round(d.temperature_2m_min[0])}° · ${w.place || ""}` };
   },
   async sports() {
@@ -790,15 +782,23 @@ const SEC_BUILD = {
     const lines = [];
     if (nx) lines.push(`Next: ${nx.teams.map((x) => x.short).join(" v ")} · ${fmtWhen(nx.date)}`);
     if (last) lines.push(`Last: ${last.teams.map((x) => `${x.short} ${x.score}`).join(" – ")}`);
+    for (const n of t.upcoming.slice(1, 3)) lines.push(`Then: ${n.teams.map((x) => x.short).join(" v ")} · ${fmtWhen(n.date)}`);
+    for (const f of follows.filter((f) => f.league === "rss")) {
+      const items = await ctx.store.feeds({ type: "rss", url: f.team_id }).catch(() => []);
+      if (items[0]) lines.push(`${sportIcon(f)} ${items[0].title}`);
+    }
     const formEl = h("span", { class: "sec-form" }, ...form.map((e) => h("span", { class: "res res-" + (e.result || "D") }, e.result || "–")));
-    return { icon: "⚽", label: "Sports", value: formEl, href: "#sports", lines, foot: `${team.team_name} · cricket and squash inside` };
+    return { icon: "⚽", label: "Sports", value: formEl, href: "#sports", lines, foot: team.team_name };
   },
   async household() {
     const [bins, items] = await Promise.all([loadBinData(), ctx.store.list("shopping_items").catch(() => [])]);
     const left = items.filter((i) => !i.done).length;
     const next = binDays(bins, 1)[0];
     return { icon: "🏠", label: "Household", value: left, unit: left === 1 ? "item to buy" : "items to buy", href: "#household",
-      lines: [next ? `🗑️ ${binWhen(next[0])}: ${next[1].join(", ")}` : "🗑️ Add your bin days"], foot: "Bins and shopping" };
+      lines: [
+        ...(bins.length ? binDays(bins, 3).map(([d, names]) => `🗑️ ${binWhen(d)}: ${names.join(", ")}`) : ["🗑️ Add your bin days"]),
+        ...items.filter((i) => !i.done).slice(0, 5).map((i) => `🛒 ${i.name}${i.quantity ? " × " + i.quantity : ""}`)],
+      foot: "Bins and shopping" };
   },
   async stocks() {
     const { quotes } = await loadQuotes();
@@ -806,7 +806,7 @@ const SEC_BUILD = {
     if (!valid.length) return { icon: "📈", label: "Stocks", value: null, href: "#stocks", lines: ["Add stocks to watch"] };
     const up = valid.filter((q) => q.changePct >= 0).length;
     const avgPct = valid.reduce((a, q) => a + q.changePct, 0) / valid.length;
-    const movers = [...valid].sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct)).slice(0, 2);
+    const movers = [...valid].sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct));
     return { icon: "📈", label: "Stocks", value: `${up}/${valid.length}`, unit: "up today",
       chart: bars(valid.map((q) => q.changePct), C.green, { colorFor: (v) => (v >= 0 ? C.green : C.red) }), href: "#stocks",
       lines: movers.map((q) => `${label(q.symbol, q.name)} ${pct(q.changePct)}`),
@@ -816,17 +816,14 @@ const SEC_BUILD = {
 const SEC_ORDER = ["news", "calendar", "weather", "sports", "household", "stocks"];
 
 async function renderStats() {
-  const row = document.getElementById("stat-row");
-  if (!row) return;
-  // keep the cards in place while they refresh, so nothing jumps around
-  if (row.children.length !== SEC_ORDER.length || !row.querySelector(".sec")) {
-    row.replaceChildren(...SEC_ORDER.map((k) => secCard({ icon: "", label: SECTION_META[k === "sports" ? "sports" : k]?.title || k, value: null, href: "#" + k, lines: ["Loading…"] })));
-  }
-  await Promise.all(SEC_ORDER.map(async (k, i) => {
+  await Promise.all(SEC_ORDER.map(async (k) => {
+    const slot = document.getElementById("sec-" + k);
+    if (!slot) return;
     let card;
     try { card = secCard(await SEC_BUILD[k]()); }
-    catch (e) { card = secCard({ icon: "", label: k[0].toUpperCase() + k.slice(1), value: null, href: "#" + k, lines: ["Couldn't load right now"] }); }
-    row.children[i]?.replaceWith(card);
+    catch (e) { console.warn(k, e); card = secCard({ icon: { news: "📰", calendar: "📅", weather: "🌤️", sports: "⚽", household: "🏠", stocks: "📈" }[k], label: { news: "News", sports: "Sports" }[k] || SECTION_META[k]?.title || k, value: null, href: "#" + k, lines: ["Couldn't load right now"] }); }
+    card.id = "sec-" + k;
+    slot.replaceWith(card);
   }));
 }
 
@@ -1323,7 +1320,17 @@ async function calendarPanel(body) {
       ? h("ul", { class: "list" }, calState.data.subs.map((c) => h("li", { class: "item", style: "cursor:pointer", onclick: () => subForm(body, c) },
           binDot(c.color), h("div", { class: "grow" }, h("b", {}, c.name), h("div", { class: "muted small" }, c.only_holidays ? "Holidays, INSET days and term dates only" : "All events")))))
       : h("p", { class: "muted small" }, "Link a public calendar, such as a school's Google Calendar, to see its holidays here."));
-  body.replaceChildren(h("div", { class: "card cal-card" }, head, grid), dayCard, subsCard,
+  const bdays = [...calState.data.birthdays].map((b) => ({ b, n: nextBirthday(b) })).sort((x, y) => x.n.days - y.n.days).slice(0, 6);
+  const bdayCard = h("div", { class: "card" },
+    h("div", { class: "row" }, h("h3", { class: "grow" }, "🎂 Birthdays"), h("a", { class: "muted small", href: "#birthdays" }, "Manage ›")),
+    bdays.length
+      ? h("div", { class: "activity" }, ...bdays.map(({ b, n }) => h("div", { class: "act" },
+          h("span", { class: "act-icon", style: "background:#8b5cf6" }, "🎂"),
+          h("div", { class: "grow" }, h("div", { class: "act-title ellipsis" }, b.name),
+            h("div", { class: "muted small" }, n.date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" }) + (n.turning ? ` · turns ${n.turning}` : ""))),
+          h("div", { class: "muted small act-when" }, daysText(n.days)))))
+      : h("p", { class: "muted small" }, h("a", { href: "#birthdays" }, "Add birthdays"), " to see them here."));
+  body.replaceChildren(bdayCard, h("div", { class: "card cal-card" }, head, grid), dayCard, subsCard,
     h("p", { class: "muted small center" }, "Shows your events, school holidays, birthdays, bin days, Spurs games and meals. Routine items and meals are listed under each day."));
 }
 export function resetCalendar() { calState.data = null; }
