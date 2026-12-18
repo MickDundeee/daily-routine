@@ -384,6 +384,7 @@ async function birthdaysPanel(body) {
 // SPORT (ESPN for fixtures/results, BBC Sport for headlines)
 // =====================================================================
 export const SPORT_FEEDS = [
+  ["Tottenham Hotspur news", "https://feeds.bbci.co.uk/sport/football/teams/tottenham-hotspur/rss.xml"],
   ["Cricket: England", "https://feeds.bbci.co.uk/sport/cricket/teams/england/rss.xml"],
   ["Cricket: all", "https://feeds.bbci.co.uk/sport/cricket/rss.xml"],
   ["Squash", "https://feeds.bbci.co.uk/sport/squash/rss.xml"],
@@ -421,11 +422,16 @@ async function sportsCard(el) {
   if (!team) return el.replaceChildren(h("div", { class: "muted small" }, follows.length ? `${follows.length} feeds` : "Pick teams and sports"));
   try {
     const t = await ctx.store.feeds({ type: "team", league: team.league, id: team.team_id });
-    const last = t.recent[0], next = t.upcoming[0];
+    const last = t.recent[0], next = t.upcoming.slice(0, 2);
     el.replaceChildren(
       last ? h("div", { class: "mini-row" }, h("span", { class: "res res-" + (last.result || "D") }, last.result || "–"),
         h("span", { class: "grow ellipsis small" }, last.teams.map((x) => `${x.short} ${x.score}`).join(" – "))) : "",
-      next ? h("div", { class: "muted small ellipsis" }, `Next: ${next.teams.map((x) => x.short).join(" v ")}, ${fmtWhen(next.date)}`) : "");
+      ...next.map((n, i) => h("div", { class: "muted small ellipsis" }, `${i ? "Then" : "Next"}: ${n.teams.map((x) => x.short).join(" v ")}, ${fmtWhen(n.date)}`)));
+    const news = follows.find((f) => f.league === "rss" && f.team_id.includes("/teams/tottenham"));
+    if (news) {
+      const items = await ctx.store.feeds({ type: "rss", url: news.team_id }).catch(() => []);
+      if (items[0]) el.append(h("div", { class: "small ellipsis", style: "margin-top:.3rem" }, "📰 " + items[0].title));
+    }
   } catch (e) {
     el.replaceChildren(h("div", { class: "muted small" }, e.message));
   }
@@ -810,8 +816,7 @@ async function renderComingUp({ items = [], done = new Set() } = {}) {
   if (team) {
     try {
       const t = await ctx.store.feeds({ type: "team", league: team.league, id: team.team_id });
-      const nx = t.upcoming[0];
-      if (nx && new Date(nx.date) - now < 8 * 86400_000)
+      for (const nx of t.upcoming.slice(0, 2))
         entries.push({ at: new Date(nx.date), icon: "⚽", color: C.green, title: nx.teams.map((x) => x.short).join(" v "), sub: nx.competition, href: "#sports" });
     } catch { /* ignore */ }
   }
