@@ -1109,7 +1109,7 @@ async function householdPanel(body) {
 // ---------- Calendar: everything the app knows, by day ----------
 const CAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const calState = { month: null, selected: null, data: null };
-const HOLIDAY_WORDS = /holiday|half[- ]?term|inset|training day|staff development|term (starts|ends|begins)|start of term|end of term|first day|last day|school closed|closure|closed|bank holiday|break[s]? up|return to school|pupils return/i;
+const HOLIDAY_WORDS = /holiday|\bbreak\b|last day of term|half[- ]?term|inset|training day|staff development|term (starts|ends|begins)|start of term|end of term|first day|last day|school closed|closure|closed|bank holiday|break[s]? up|return to school|pupils return/i;
 
 async function loadCalendarData() {
   const [items, birthdays, bins, meals, events, follows] = await Promise.all([
