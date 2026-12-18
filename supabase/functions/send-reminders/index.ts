@@ -69,6 +69,8 @@ Deno.serve(async (req) => {
   }
   const { data: bdays, error: bErr } = await supabase.rpc("claim_due_birthday_reminders");
   if (bErr) console.error("birthdays", bErr.message);
+  const { data: binRows, error: binErr } = await supabase.rpc("claim_due_bin_reminders");
+  if (binErr) console.error("bins", binErr.message);
 
   type Msg = { endpoint: string; p256dh: string; auth: string; payload: string };
   const messages: Msg[] = [];
@@ -92,6 +94,18 @@ Deno.serve(async (req) => {
         body: b.days_until === 0 ? "Don't forget to send your wishes." : "Time to sort a card or present.",
         tag: `bday-${b.birthday_id}`,
         url: "./#birthdays",
+      }),
+    });
+  }
+
+  for (const b of binRows ?? []) {
+    messages.push({
+      endpoint: b.endpoint, p256dh: b.p256dh, auth: b.auth,
+      payload: JSON.stringify({
+        title: "\ud83d\uddd1\ufe0f Bins out tonight",
+        body: `Collected tomorrow: ${b.bins}`,
+        tag: "bins",
+        url: "./#household",
       }),
     });
   }

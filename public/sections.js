@@ -33,6 +33,7 @@ const SECTION_META = {
   shopping: { title: "Shopping list", icon: "🛒" },
   food: { title: "Meal plan", icon: "🍽️" },
   news: { title: "AI news", icon: "🤖" },
+  household: { title: "Household", icon: "🏠" },
 };
 export const SECTION_NAMES = Object.keys(SECTION_META);
 export const sectionLabel = (s) => (SECTION_META[s] ? `${SECTION_META[s].icon} ${SECTION_META[s].title}` : "");
@@ -682,12 +683,12 @@ async function foodPanel(body) {
 // =====================================================================
 // Cards on the Today screen + panel routing
 // =====================================================================
-const CARD_RENDER = { news: newsCard, stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
-const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel };
+const CARD_RENDER = { household: householdCard, news: newsCard, stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
+const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel };
 
 export function renderCards(state = {}) {
   weatherCard(document.getElementById("weather-card"));
-  for (const name of ["shopping", "food", "birthdays", "stocks"]) {
+  for (const name of ["household", "shopping", "food", "birthdays", "stocks"]) {
     const body = document.getElementById("card-" + name);
     if (!body) continue;
     CARD_RENDER[name](body).catch?.((e) => body.replaceChildren(h("div", { class: "muted small" }, e.message)));
@@ -810,6 +811,11 @@ async function renderComingUp({ items = [], done = new Set() } = {}) {
   for (const b of bdays) {
     const n = nextBirthday(b);
     if (n.days <= 14) entries.push({ at: n.date, icon: "🎂", color: C.purple, title: `${b.name}'s birthday`, sub: daysText(n.days) + (n.turning ? ` · turns ${n.turning}` : ""), href: "#birthdays" });
+  }
+  const bins = await ctx.store.list("bins").catch(() => []);
+  for (const [date, names] of binDays(bins, 3)) {
+    const d = new Date(`${date}T07:00`);
+    if (d - now < 3 * 86400_000) entries.push({ at: d, icon: "🗑️", color: "#64748b", title: names.join(", "), sub: "Bin collection", href: "#household" });
   }
   const dinner = meals.find((m) => m.day === todayKey() && m.slot === "dinner");
   if (dinner) entries.push({ at: new Date(`${todayKey()}T18:30`), icon: "🍽️", color: C.orange, title: dinner.name, sub: "Tonight's dinner", href: "#food" });
@@ -957,4 +963,95 @@ async function newsPanel(body) {
         h("a", { class: "btn-link", href: "https://artificialanalysis.ai/video/leaderboard/text-to-video", target: "_blank", rel: "noopener" }, "Video leaderboard ›"),
         h("a", { class: "btn-link", href: "https://artificialanalysis.ai/image/leaderboard/text-to-image", target: "_blank", rel: "noopener" }, "Image leaderboard ›"))),
     h("p", { class: "muted small center" }, "Headlines from Google News, The Verge and TechCrunch. Updated every 15 minutes. Leaderboards by Artificial Analysis."));
+}
+
+// ---------- Household: bin collections + shopping ----------
+const BIN_PRESETS = [
+  ["Recycling", "#2563eb"], ["Food waste", "#16a34a"], ["Rubbish", "#334155"], ["Garden waste", "#a16207"],
+];
+const dayNum = (iso) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400_000);
+const isoOf = (n) => new Date(n * 86400_000).toISOString().slice(0, 10);
+function nextCollection(b, fromIso = todayKey()) {
+  const start = dayNum(b.start_date), from = dayNum(fromIso), period = 7 * (b.every_weeks || 1);
+  if (from <= start) return b.start_date;
+  return isoOf(start + Math.ceil((from - start) / period) * period);
+}
+// next few collection days, each with the bins collected that day
+function binDays(bins, count = 3) {
+  const map = new Map();
+  for (const b of bins) {
+    let d = nextCollection(b);
+    for (let i = 0; i < count; i++) {
+      if (!map.has(d)) map.set(d, []);
+      map.get(d).push(b.name);
+      d = isoOf(dayNum(d) + 7 * (b.every_weeks || 1));
+    }
+  }
+  return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(0, count);
+}
+function binWhen(iso) {
+  const diff = dayNum(iso) - dayNum(todayKey());
+  const date = new Date(`${iso}T12:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  return diff === 0 ? `Today (${date})` : diff === 1 ? `Tomorrow (${date})` : date;
+}
+const binDot = (color) => h("span", { class: "dot", style: `background:${color};width:10px;height:10px` });
+
+async function householdCard(el) {
+  const [bins, items] = await Promise.all([ctx.store.list("bins").catch(() => []), ctx.store.list("shopping_items").catch(() => [])]);
+  const next = binDays(bins, 1)[0];
+  const left = items.filter((i) => !i.done).length;
+  el.replaceChildren(
+    next ? h("div", { class: "small" }, "🗑️ ", h("b", {}, next[1].join(", ")), h("div", { class: "muted small" }, binWhen(next[0])))
+      : h("div", { class: "muted small" }, "🗑️ Add your bin days"),
+    h("div", { class: "small", style: "margin-top:.35rem" }, `🛒 ${left} ${left === 1 ? "item" : "items"} to buy`));
+}
+
+function binForm(body, b) {
+  formDialog({
+    title: b?.id ? `Edit ${b.name}` : `Add ${b?.name || "a bin"}`,
+    fields: [
+      { name: "name", label: "Bin", required: true, value: b?.name || "", placeholder: "e.g. Recycling" },
+      { name: "color", label: "Colour", type: "color", value: b?.color || "#2563eb" },
+      { name: "every_weeks", label: "Collected", type: "select", value: b?.every_weeks || 1,
+        options: [[1, "Every week"], [2, "Every 2 weeks"], [3, "Every 3 weeks"], [4, "Every 4 weeks"]] },
+      { name: "start_date", label: "Next collection date", type: "date", required: true, value: b ? nextCollection(b) : "" },
+      { name: "remind", label: "Remind me the evening before", type: "select", value: b ? String(b.remind) : "true", options: [["true", "Yes"], ["false", "No"]] },
+      { name: "remind_time", label: "Reminder time", type: "time", value: (b?.remind_time || "19:00").slice(0, 5) },
+    ],
+    onSave: async (v) => {
+      const row = { name: v.name.trim(), color: v.color, every_weeks: +v.every_weeks, start_date: v.start_date, remind: v.remind === "true", remind_time: v.remind_time || "19:00" };
+      if (b?.id) await ctx.store.update("bins", b.id, row); else await ctx.store.insert("bins", row);
+      householdPanel(body);
+    },
+    onDelete: b?.id ? async () => { await ctx.store.remove("bins", b.id); householdPanel(body); } : null,
+  });
+}
+
+async function householdPanel(body) {
+  body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  const bins = await ctx.store.list("bins").catch(() => []);
+  const upcoming = binDays(bins, 4);
+  const binRow = (b) => {
+    const how = b.every_weeks === 1 ? "Every week" : `Every ${b.every_weeks} weeks`;
+    const rem = b.remind ? ` · reminder ${String(b.remind_time).slice(0, 5)} the evening before` : "";
+    return h("li", { class: "item", onclick: () => binForm(body, b), style: "cursor:pointer" },
+      binDot(b.color),
+      h("div", { class: "grow" }, h("b", {}, b.name), h("div", { class: "muted small" }, `${how} · next ${binWhen(nextCollection(b))}${rem}`)));
+  };
+  const binsCard = h("div", { class: "card" },
+    h("div", { class: "row" }, h("h3", { class: "grow" }, "🗑️ Bin collections"), h("button", { onclick: () => binForm(body, null) }, "+ Add bin")),
+    bins.length
+      ? h("div", {},
+          h("div", { class: "muted small" }, "Coming up"),
+          h("ul", { class: "list" }, upcoming.map(([d, names]) => h("li", { class: "mini-row" },
+            h("span", { class: "grow" }, h("b", {}, binWhen(d))), h("span", { class: "small" }, names.join(", "))))),
+          h("div", { class: "muted small", style: "margin-top:.6rem" }, "Your bins (tap to edit)"),
+          h("ul", { class: "list" }, bins.map(binRow)))
+      : h("div", {},
+          h("p", { class: "small" }, "Add each bin with its next collection date and how often it's collected. You'll get a reminder the evening before."),
+          h("div", { class: "row wrap" }, BIN_PRESETS.map(([n, c]) => h("button", { onclick: () => binForm(body, { name: n, color: c, every_weeks: n === "Rubbish" || n === "Garden waste" ? 2 : 1, start_date: todayKey(), remind: true, remind_time: "19:00", id: null, _new: true }) }, "+ " + n)))),
+    h("p", { class: "muted small" }, h("a", { href: "https://www.walthamforest.gov.uk/rubbish-and-recycling/household-bin-collections/check-your-collection-days", target: "_blank", rel: "noopener" }, "Check your collection days on the Waltham Forest website ›")));
+  const shop = h("div", {});
+  body.replaceChildren(binsCard, h("h3", { class: "section-h", style: "margin-top:1rem" }, "🛒 Shopping list"), shop);
+  await shoppingPanel(shop);
 }
