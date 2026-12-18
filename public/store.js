@@ -125,6 +125,10 @@ function demoStore() {
     async feeds() {
       throw new Error("Live stocks and sports need the Supabase connection.");
     },
+    async solar() { return { connected: false }; },
+    async sigenStatus() { return null; },
+    async saveSigenLogin() { throw new Error("Solar needs the Supabase connection."); },
+    async removeSigenLogin() {},
     async getVapidKey() {
       return null;
     },
@@ -244,6 +248,21 @@ async function supabaseStore() {
       if (error) throw new Error(error.message);
       if (data?.error) throw new Error(data.error);
       return data;
+    },
+    async solar(force = false) {
+      const { data, error } = await sb.functions.invoke("solar", { body: { force } });
+      if (error) throw new Error(error.message);
+      if (data?.error && !data.connected) throw new Error(data.error);
+      return data;
+    },
+    async sigenStatus() {
+      return check(await sb.rpc("sigen_status"));
+    },
+    async saveSigenLogin(email, password) {
+      check(await sb.rpc("save_sigen_login", { p_email: email, p_password: password, p_region: "eu" }));
+    },
+    async removeSigenLogin() {
+      check(await sb.rpc("remove_sigen_login"));
     },
     async getVapidKey() {
       return check(await sb.rpc("get_vapid_public_key"));

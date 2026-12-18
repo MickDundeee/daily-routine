@@ -36,6 +36,7 @@ const SECTION_META = {
   household: { title: "Household", icon: "🏠" },
   calendar: { title: "Calendar", icon: "📅" },
   automation: { title: "Automation", icon: "⚙️" },
+  solar: { title: "Solar", icon: "☀️" },
 };
 export const SECTION_NAMES = Object.keys(SECTION_META);
 export const sectionLabel = (s) => (SECTION_META[s] ? `${SECTION_META[s].icon} ${SECTION_META[s].title}` : "");
@@ -457,7 +458,7 @@ async function sportsCard(el) {
 async function sportsPanel(body) {
   body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
   const follows = await ctx.store.list("sports_follows");
-  const blocks = await Promise.all(follows.map(async (f) => {
+  const blocks = await Promise.all(follows.map(async (f) => withKind(f, await (async () => {
     const remove = h("button", { class: "icon-btn", title: "Remove", onclick: async () => {
       if (!confirm(`Stop following ${f.team_name}?`)) return;
       await ctx.store.remove("sports_follows", f.id);
@@ -478,22 +479,33 @@ async function sportsPanel(body) {
     } catch (e) {
       return h("div", { class: "card" }, head, h("p", { class: "msg" }, e.message));
     }
-  }));
+  })())));
   const cric = (await ctx.store.feeds({ type: "cricket", team: "England" }).catch(() => [])).filter(cricketRecent);
-  const cricCard = cric.length ? h("div", { class: "card" }, h("h3", {}, "🏏 England cricket scores"),
+  const cricCard = cric.length ? h("div", { class: "card" }, h("h3", {}, "England scores"),
     ...cric.slice(0, 3).map((c) => h("a", { class: "cric", href: c.link, target: "_blank", rel: "noopener" },
       h("div", { class: "row" }, h("span", { class: "res " + (c.state === "in" ? "res-next" : "res-D") }, c.state === "in" ? "LIVE" : c.state === "post" ? "FT" : "▸"),
         h("b", { class: "grow" }, c.description || c.name)),
       ...c.teams.map((t) => h("div", { class: "cric-team" }, logo(t, 20), h("span", { class: "grow" }, t.name), h("b", { class: "mono" }, t.score || ""))),
       h("div", { class: "muted small" }, [c.status, c.day ? `Day ${c.day}` : "", c.summary].filter(Boolean).join(" · "))))) : "";
-  body.replaceChildren(cricCard,
-    ...(blocks.length ? blocks : [h("p", { class: "empty" }, "You're not following anything yet.")]),
+  const section = (kind, title, extra = []) => {
+    const mine = blocks.filter((b) => b.kind === kind).map((b) => b.el);
+    const items = [...extra, ...mine];
+    return h("section", { class: "sport-section" }, h("h2", { class: "sport-heading" }, title),
+      ...(items.length ? items : [h("p", { class: "empty" }, "Nothing followed here yet.")]));
+  };
+  const other = blocks.filter((b) => b.kind === "other");
+  body.replaceChildren(
+    section("football", "⚽ Football"),
+    section("cricket", "🏏 Cricket", cricCard ? [cricCard] : []),
+    section("squash", "🎾 Squash"),
+    ...(other.length ? [section("other", "🏅 Other sport")] : []),
     h("div", { class: "row" },
       h("button", { onclick: () => addTeam(body) }, "+ Football team"),
       h("button", { onclick: () => addFeed(body) }, "+ Sport news")),
-    h("p", { class: "muted small center" }, "Fixtures from ESPN, headlines from BBC Sport.")
+    h("p", { class: "muted small center" }, "Fixtures and scores from ESPN, headlines from BBC Sport.")
   );
 }
+const withKind = (f, el) => ({ kind: sportKind(f), el });
 
 async function addTeam(body) {
   formDialog({
@@ -703,7 +715,7 @@ async function foodPanel(body) {
 // Cards on the Today screen + panel routing
 // =====================================================================
 const CARD_RENDER = { household: householdCard, news: newsCard, stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
-const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel, calendar: calendarPanel, automation: automationPanel };
+const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel, calendar: calendarPanel, automation: automationPanel, solar: solarPanel };
 
 export function renderCards() {
   renderStats().catch((e) => console.warn("sections", e));
@@ -744,13 +756,15 @@ function statCard({ label, value, unit, chart, foot, footClass, href }) {
 const C = { blue: "#3b82f6", purple: "#8b5cf6", orange: "#f97316", green: "#22c55e", red: "#ef4444" };
 
 // ---------- Main sections across the top: News, Calendar, Weather, Sports, Household, Stocks ----------
-function secCard({ icon, label, value, unit, chart, lines = [], foot, footClass, href }) {
+function secCard({ icon, label, value, unit, chart, lines = [], groups, foot, footClass, href }) {
   return h("a", { class: "stat sec", href },
     h("div", { class: "stat-top" },
       h("div", { class: "sec-main" }, h("div", { class: "stat-label" }, icon, " ", label, h("span", { class: "sec-open" }, "›")),
         value != null ? h("div", { class: "stat-value" }, value, unit ? h("span", { class: "stat-unit" }, " " + unit) : "") : ""),
       chart || ""),
     lines.length ? h("div", { class: "sec-lines" }, ...lines.map((l) => h("div", { class: "sec-line" }, l))) : "",
+    groups ? h("div", { class: "sec-groups" }, ...groups.map((g) => h("div", { class: "sec-group" },
+      h("div", { class: "sec-head" }, g.title), ...g.lines.map((l) => h("div", { class: "sec-line" }, l))))) : "",
     foot ? h("div", { class: "stat-foot " + (footClass || "") }, foot) : "");
 }
 const shortDay = (d) => new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -791,23 +805,30 @@ const SEC_BUILD = {
   },
   async sports() {
     const follows = await ctx.store.list("sports_follows");
+    if (!follows.length) return { icon: "⚽", label: "Sports", value: null, href: "#sports", lines: ["Pick teams and sports to follow"] };
     const team = follows.find((f) => f.league !== "rss");
-    if (!team) return { icon: "⚽", label: "Sports", value: null, href: "#sports", lines: ["Pick teams and sports to follow"] };
-    const t = await ctx.store.feeds({ type: "team", league: team.league, id: team.team_id });
-    const form = t.recent.slice(0, 5).reverse();
-    const nx = t.upcoming[0], last = t.recent[0];
-    const lines = [];
-    const cric = (await ctx.store.feeds({ type: "cricket", team: "England" }).catch(() => [])).filter(cricketRecent);
-    for (const c of cric.slice(0, 1)) lines.push(cricketLine(c));
-    if (nx) lines.push(h("span", {}, "Next: ", vsNode(nx.teams), ` · ${fmtWhen(nx.date)}`));
-    if (last) lines.push(h("span", {}, "Last: ", vsNode(last.teams, true)));
-    for (const n of t.upcoming.slice(1, 3)) lines.push(h("span", {}, "Then: ", vsNode(n.teams), ` · ${fmtWhen(n.date)}`));
-    for (const f of follows.filter((f) => f.league === "rss")) {
-      const items = await ctx.store.feeds({ type: "rss", url: f.team_id }).catch(() => []);
-      if (items[0]) lines.push(`${sportIcon(f)} ${items[0].title}`);
-    }
-    const formEl = h("span", { class: "sec-form" }, ...form.map((e) => h("span", { class: "res res-" + (e.result || "D") }, e.result || "–")));
-    return { icon: "⚽", label: "Sports", value: formEl, href: "#sports", lines, foot: team.team_name };
+    const t = team ? await ctx.store.feeds({ type: "team", league: team.league, id: team.team_id }).catch(() => null) : null;
+    const headline = async (kind) => {
+      const out = [];
+      for (const f of follows.filter((f) => f.league === "rss" && sportKind(f) === kind)) {
+        const items = await ctx.store.feeds({ type: "rss", url: f.team_id }).catch(() => []);
+        for (const it of items.slice(0, 2)) out.push("📰 " + it.title);
+      }
+      return out;
+    };
+    const [footNews, cricNews, squashNews, cricAll] = await Promise.all([headline("football"), headline("cricket"), headline("squash"),
+      ctx.store.feeds({ type: "cricket", team: "England" }).catch(() => [])]);
+    const football = [];
+    if (t?.upcoming[0]) football.push(h("span", {}, "Next: ", vsNode(t.upcoming[0].teams), ` · ${fmtWhen(t.upcoming[0].date)}`));
+    if (t?.recent[0]) football.push(h("span", {}, "Last: ", vsNode(t.recent[0].teams, true)));
+    for (const n of t?.upcoming.slice(1, 2) || []) football.push(h("span", {}, "Then: ", vsNode(n.teams), ` · ${fmtWhen(n.date)}`));
+    football.push(...footNews.slice(0, 2));
+    const cricket = [...cricAll.filter(cricketRecent).slice(0, 1).map(cricketLine), ...cricNews.slice(0, 2)];
+    const groups = [["⚽ Football", football], ["🏏 Cricket", cricket], ["🎾 Squash", squashNews.slice(0, 2)]]
+      .map(([title, lines]) => ({ title, lines: lines.length ? lines : ["Nothing new right now"] }));
+    const form = (t?.recent || []).slice(0, 5).reverse();
+    const formEl = form.length ? h("span", { class: "sec-form" }, ...form.map((e) => h("span", { class: "res res-" + (e.result || "D") }, e.result || "–"))) : null;
+    return { icon: "⚽", label: "Sports", value: formEl, href: "#sports", groups, foot: team ? `Form: ${team.team_name}` : "" };
   },
   async household() {
     const [bins, items] = await Promise.all([loadBinData(), ctx.store.list("shopping_items").catch(() => [])]);
@@ -834,7 +855,16 @@ const SEC_BUILD = {
 };
 SEC_BUILD.automation = async () => ({ icon: "⚙️", label: "Automation", value: null, href: "#automation",
   lines: ["Nothing set up yet", "Tell Claude what you'd like this to do"] });
-const SEC_ORDER = ["news", "calendar", "weather", "sports", "household", "stocks", "automation"];
+SEC_BUILD.solar = async () => {
+  const r = await ctx.store.solar();
+  if (!r.connected) return { icon: "☀️", label: "Solar", value: null, href: "#solar", lines: ["Connect your mySigen account", "Tap to set it up"] };
+  const d = r.data;
+  if (!d) return { icon: "☀️", label: "Solar", value: null, href: "#solar", lines: [r.error || "Waiting for the first reading"] };
+  return { icon: "☀️", label: "Solar", value: kw(d.pv_kw), unit: "solar now", href: "#solar",
+    chart: d.battery_pct != null ? batteryIcon(d.battery_pct) : null,
+    lines: solarLines(d), foot: (r.error ? "⚠️ " + r.error : "Updated " + ago(r.fetched_at)), footClass: r.error ? "down" : "" };
+};
+const SEC_ORDER = ["news", "calendar", "weather", "sports", "household", "stocks", "solar", "automation"];
 
 async function renderStats() {
   await Promise.all(SEC_ORDER.map(async (k) => {
@@ -842,7 +872,7 @@ async function renderStats() {
     if (!slot) return;
     let card;
     try { card = secCard(await SEC_BUILD[k]()); }
-    catch (e) { console.warn(k, e); card = secCard({ icon: { news: "📰", calendar: "📅", weather: "🌤️", sports: "⚽", household: "🏠", stocks: "📈" }[k], label: { news: "News", sports: "Sports" }[k] || SECTION_META[k]?.title || k, value: null, href: "#" + k, lines: ["Couldn't load right now"] }); }
+    catch (e) { console.warn(k, e); card = secCard({ icon: { news: "📰", calendar: "📅", weather: "🌤️", sports: "⚽", household: "🏠", stocks: "📈", solar: "☀️" }[k], label: { news: "News", sports: "Sports" }[k] || SECTION_META[k]?.title || k, value: null, href: "#" + k, lines: ["Couldn't load right now"] }); }
     card.id = "sec-" + k;
     slot.replaceWith(card);
   }));
@@ -919,6 +949,14 @@ export async function openPanel(name) {
 }
 
 // ---------- Sport box on Today: every followed team and sport at a glance ----------
+// Which heading a followed thing belongs under in Sports
+function sportKind(f) {
+  const u = f.team_id || "";
+  if (f.league !== "rss" || u.includes("/football")) return "football";
+  if (u.includes("cricket")) return "cricket";
+  if (u.includes("squash")) return "squash";
+  return "other";
+}
 function sportIcon(f) {
   const u = f.team_id || "";
   if (f.league !== "rss") return "⚽";
@@ -1357,6 +1395,81 @@ async function calendarPanel(body) {
 export function resetCalendar() { calState.data = null; }
 
 // ---------- Automation (to be filled in later) ----------
+// =====================================================================
+// SOLAR (Sigenergy / mySigen)
+// =====================================================================
+const kw = (v) => (v == null ? "–" : `${(+v).toFixed(Math.abs(v) < 10 ? 2 : 1)} kW`);
+function batteryIcon(pct) {
+  const el = h("span", { class: "batt", title: `Battery ${Math.round(pct)}%` }, h("span", { class: "batt-fill" }), h("b", {}, `${Math.round(pct)}%`));
+  el.style.setProperty("--pct", Math.max(0, Math.min(100, pct)) + "%");
+  return el;
+}
+// Sigenergy's sign for battery and grid power isn't documented, so show the size and let the words do the rest.
+function solarLines(d) {
+  const out = [];
+  if (d.battery_pct != null) out.push(`🔋 Battery ${Math.round(d.battery_pct)}%${d.battery_kw ? ` · ${kw(Math.abs(d.battery_kw))} ${d.battery_kw > 0 ? "charging" : "discharging"}` : ""}`);
+  if (d.home_kw != null) out.push(`🏠 Home using ${kw(d.home_kw)}`);
+  if (d.grid_kw != null) out.push(`🔌 Grid ${d.grid_kw === 0 ? "idle" : `${kw(Math.abs(d.grid_kw))} ${d.grid_kw > 0 ? "importing" : "exporting"}`}`);
+  if (d.pv_today_kwh != null) out.push(`☀️ ${(+d.pv_today_kwh).toFixed(1)} kWh made today`);
+  if (d.ev_kw) out.push(`🚗 Car charging ${kw(d.ev_kw)}`);
+  return out;
+}
+
+async function solarPanel(body) {
+  body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  const status = await ctx.store.sigenStatus();
+  if (!status) return body.replaceChildren(sigenLoginCard(body));
+  const r = await ctx.store.solar();
+  const d = r.data;
+  const tile = (icon, label, value) => h("div", { class: "solar-tile" }, h("div", { class: "solar-icon" }, icon), h("div", { class: "muted small" }, label), h("b", { class: "mono" }, value));
+  body.replaceChildren(
+    r.error ? h("p", { class: "banner" }, "⚠️ " + r.error) : "",
+    d ? h("div", { class: "card" },
+      h("div", { class: "solar-grid" },
+        tile("☀️", "Solar now", kw(d.pv_kw)),
+        tile("🔋", "Battery", d.battery_pct != null ? `${Math.round(d.battery_pct)}%` : "–"),
+        tile("🏠", "Home", kw(d.home_kw)),
+        tile("🔌", "Grid", kw(d.grid_kw))),
+      h("div", { class: "sec-lines", style: "margin-top:.7rem" }, ...solarLines(d).map((l) => h("div", { class: "small" }, l))),
+      h("p", { class: "muted small" }, "Updated " + ago(r.fetched_at) + ". Sigenergy allows a fresh reading about every 5 minutes."))
+      : h("div", { class: "card" }, h("p", {}, "No reading yet.")),
+    h("div", { class: "card" }, h("h3", {}, "mySigen account"),
+      h("p", { class: "small" }, `Connected as ${status.email}.`),
+      h("div", { class: "row" },
+        h("button", { onclick: () => body.replaceChildren(sigenLoginCard(body, status.email)) }, "Change login"),
+        h("button", { class: "danger", onclick: async () => {
+          if (!confirm("Disconnect mySigen and delete the saved login?")) return;
+          await ctx.store.removeSigenLogin();
+          solarPanel(body);
+        } }, "Disconnect"))));
+}
+
+function sigenLoginCard(body, email = "") {
+  const em = h("input", { type: "email", autocomplete: "username", placeholder: "Email you use for mySigen", value: email });
+  const pw = h("input", { type: "password", autocomplete: "current-password", placeholder: "mySigen password" });
+  const msg = h("p", { class: "msg", role: "status" });
+  const save = h("button", { class: "primary", type: "submit" }, "Connect");
+  const form = h("form", { class: "card" },
+    h("h3", {}, "☀️ Connect your mySigen account"),
+    h("p", { class: "small" }, "Type the email and password you use in the mySigen app. They go straight to your own Supabase database: the password is locked in its Vault, the app can never show it again, and only your solar data fetcher can use it."),
+    h("label", {}, "Email", em), h("label", {}, "Password", pw), msg,
+    h("div", { class: "row end" }, save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!em.value.trim() || !pw.value) { msg.textContent = "Please fill in both."; return; }
+    save.disabled = true; msg.textContent = "Saving and checking…";
+    try {
+      await ctx.store.saveSigenLogin(em.value.trim(), pw.value);
+      pw.value = "";
+      const r = await ctx.store.solar(true);
+      if (r.error) { msg.textContent = r.error; save.disabled = false; return; }
+      solarPanel(body);
+      renderStats();
+    } catch (err) { msg.textContent = err.message; save.disabled = false; }
+  });
+  return form;
+}
+
 async function automationPanel(body) {
   body.replaceChildren(h("div", { class: "card" }, h("h3", {}, "⚙️ Automation"),
     h("p", { class: "small" }, "This space is ready for things you want to run by themselves, such as a morning summary, smart home routines or solar panel checks."),

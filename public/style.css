@@ -422,3 +422,70 @@ button.progress, html[data-theme="dashboard"] button.progress { background: none
 .cric:first-of-type { border-top: none; }
 .cric-team { display: flex; align-items: center; gap: .5rem; padding: .2rem 0 .2rem .2rem; }
 .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; }
+
+/* ---------- Card colours (🎨 in the corner of each card) ---------- */
+.w-color { position: absolute; right: .45rem; bottom: .4rem; z-index: 3; width: 1.7rem; height: 1.7rem; padding: 0; border: none; border-radius: 50%;
+  background: transparent; font-size: .85rem; line-height: 1; cursor: pointer; opacity: .45; transition: opacity .15s; }
+.widget:hover .w-color, .w-color:focus-visible { opacity: 1; }
+@media (hover: none) { .w-color { opacity: .7; } }
+html[data-theme="dashboard"] .w-color { background: transparent; border: none; }
+.board.editing .w-color { display: none; }
+.widget > .stat.sec .stat-foot { padding-right: 1.8rem; }
+.widget > .stat.sec { padding-bottom: 1.9rem; }
+.widget > .stat.sec:has(.stat-foot) { padding-bottom: .6rem; }
+.color-pop { position: absolute; right: .4rem; bottom: 2.3rem; z-index: 20; display: grid; grid-template-columns: repeat(5, 1.9rem); gap: .4rem;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .55rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); }
+.swatch { width: 1.9rem; height: 1.9rem; padding: 0; border-radius: 50%; border: 2px solid var(--line); background: var(--wbg); cursor: pointer; }
+html[data-theme="dashboard"] .swatch { background: var(--wbg); border-color: #3a3d44; }
+.swatch.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch-default { background: linear-gradient(135deg, var(--card) 50%, var(--line) 50%) !important; }
+.widget[data-bg] > .stat, html[data-theme="dashboard"] .widget[data-bg] > .stat { background: var(--wbg); }
+
+/* light shades (Classic) */
+[data-bg="slate"]  { --wbg: #eef1f5; }
+[data-bg="blue"]   { --wbg: #e6efff; }
+[data-bg="teal"]   { --wbg: #dff5f2; }
+[data-bg="green"]  { --wbg: #e4f6e6; }
+[data-bg="amber"]  { --wbg: #fdf3d6; }
+[data-bg="orange"] { --wbg: #ffeadb; }
+[data-bg="red"]    { --wbg: #fde4e4; }
+[data-bg="pink"]   { --wbg: #fce4f1; }
+[data-bg="purple"] { --wbg: #eee6ff; }
+/* dark shades (Dashboard, and Classic in dark mode) */
+html[data-theme="dashboard"] [data-bg="slate"]  { --wbg: #1d222b; }
+html[data-theme="dashboard"] [data-bg="blue"]   { --wbg: #132340; }
+html[data-theme="dashboard"] [data-bg="teal"]   { --wbg: #0f2b2a; }
+html[data-theme="dashboard"] [data-bg="green"]  { --wbg: #132a18; }
+html[data-theme="dashboard"] [data-bg="amber"]  { --wbg: #2d2410; }
+html[data-theme="dashboard"] [data-bg="orange"] { --wbg: #2e1b0e; }
+html[data-theme="dashboard"] [data-bg="red"]    { --wbg: #2e1415; }
+html[data-theme="dashboard"] [data-bg="pink"]   { --wbg: #2c1424; }
+html[data-theme="dashboard"] [data-bg="purple"] { --wbg: #221840; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="dashboard"]) [data-bg="slate"]  { --wbg: #222831; }
+  html:not([data-theme="dashboard"]) [data-bg="blue"]   { --wbg: #172a4a; }
+  html:not([data-theme="dashboard"]) [data-bg="teal"]   { --wbg: #12302e; }
+  html:not([data-theme="dashboard"]) [data-bg="green"]  { --wbg: #17301c; }
+  html:not([data-theme="dashboard"]) [data-bg="amber"]  { --wbg: #332912; }
+  html:not([data-theme="dashboard"]) [data-bg="orange"] { --wbg: #352011; }
+  html:not([data-theme="dashboard"]) [data-bg="red"]    { --wbg: #351719; }
+  html:not([data-theme="dashboard"]) [data-bg="pink"]   { --wbg: #33182a; }
+  html:not([data-theme="dashboard"]) [data-bg="purple"] { --wbg: #281c4a; }
+}
+
+/* ---------- Sports headings ---------- */
+.sec-groups { display: grid; gap: .45rem; margin-top: .35rem; min-height: 0; overflow: hidden; }
+.sec-group { min-width: 0; }
+.sec-head { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: .1rem; }
+.sec-group .sec-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sport-section { margin-bottom: 1rem; }
+.sport-heading { font-size: 1.05rem; margin: .4rem 0 .5rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
+
+/* ---------- Solar ---------- */
+.batt { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 3.4rem; height: 1.5rem; border: 2px solid var(--muted); border-radius: 5px; overflow: hidden; font-size: .72rem; }
+.batt-fill { position: absolute; inset: 0 auto 0 0; width: var(--pct); background: #22c55e55; }
+.batt b { position: relative; }
+.solar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: .6rem; }
+.solar-tile { border: 1px solid var(--line); border-radius: 12px; padding: .6rem .7rem; text-align: center; }
+.solar-icon { font-size: 1.3rem; }
+.mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; }

@@ -9,15 +9,23 @@ const WIDGETS = {
   sports: "Sports",
   household: "Household",
   stocks: "Stocks",
+  solar: "Solar",
   automation: "Automation",
 };
 const DEFAULT = {
   v: 2,
-  order: ["news", "calendar", "weather", "sports", "household", "stocks", "automation"],
-  w: { news: 4, calendar: 4, weather: 4, sports: 4, household: 4, stocks: 4, automation: 4 },
+  order: ["news", "calendar", "weather", "sports", "household", "stocks", "solar", "automation"],
+  w: { news: 4, calendar: 4, weather: 4, sports: 4, household: 4, stocks: 4, solar: 4, automation: 4 },
   h: {},
   hidden: [],
+  colors: {},
 };
+// Card background colours. Each name has a light and a dark shade in style.css.
+export const CARD_COLORS = [
+  ["", "Default"], ["slate", "Slate"], ["blue", "Blue"], ["teal", "Teal"], ["green", "Green"],
+  ["amber", "Amber"], ["orange", "Orange"], ["red", "Red"], ["pink", "Pink"], ["purple", "Purple"],
+];
+const COLOR_NAMES = new Set(CARD_COLORS.map((c) => c[0]).filter(Boolean));
 const COLS = 12, MIN_W = 3, MIN_H = 110, MAX_H = 1400;
 const KEY = "routine-layout";
 
@@ -37,6 +45,9 @@ function normalise(l) {
     if (l.h) for (const [k, v] of Object.entries(l.h)) if (known(k) && +v) out.h[k] = Math.min(MAX_H, Math.max(MIN_H, Math.round(+v)));
     if (Array.isArray(l.hidden)) out.hidden = l.hidden.filter(known);
   }
+  // colours survive any layout version
+  if (l && l.colors && typeof l.colors === "object")
+    for (const [k, v] of Object.entries(l.colors)) if (k in WIDGETS && COLOR_NAMES.has(v)) out.colors[k] = v;
   return out;
 }
 
@@ -57,9 +68,46 @@ function apply() {
     if (layout.h[id]) { el.style.height = layout.h[id] + "px"; el.classList.add("fixed-h"); }
     else { el.style.height = ""; el.classList.remove("fixed-h"); }
     el.hidden = layout.hidden.includes(id);
+    if (layout.colors[id]) el.dataset.bg = layout.colors[id]; else delete el.dataset.bg;
+    if (!el.querySelector(":scope > .w-color")) el.append(colorButton(id));
   }
   renderTray();
 }
+
+// ---------- card colour picker (small 🎨 in the corner of every card) ----------
+let colorPop = null;
+function closeColorPop() { colorPop?.remove(); colorPop = null; }
+function colorButton(id) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "w-color"; b.title = "Change this card's colour"; b.setAttribute("aria-label", "Change card colour");
+  b.textContent = "🎨";
+  b.addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const was = colorPop?.dataset.for;
+    closeColorPop();
+    if (was === id) return;
+    const pop = document.createElement("div");
+    pop.className = "color-pop"; pop.dataset.for = id;
+    pop.setAttribute("role", "menu");
+    for (const [key, name] of CARD_COLORS) {
+      const sw = document.createElement("button");
+      sw.type = "button"; sw.className = "swatch"; sw.title = name; sw.setAttribute("aria-label", name);
+      if (key) sw.dataset.bg = key; else sw.classList.add("swatch-default");
+      if ((layout.colors[id] || "") === key) sw.classList.add("on");
+      sw.addEventListener("click", (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        if (key) layout.colors[id] = key; else delete layout.colors[id];
+        closeColorPop(); apply(); save();
+      });
+      pop.append(sw);
+    }
+    widgetEl(id).append(pop);
+    colorPop = pop;
+  });
+  return b;
+}
+document.addEventListener("click", (e) => { if (colorPop && !colorPop.contains(e.target)) closeColorPop(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeColorPop(); });
 
 // ---------- edit mode ----------
 function tools(id) {
@@ -171,7 +219,7 @@ function renderTray() {
   }
   const reset = document.createElement("button");
   reset.type = "button"; reset.className = "pill"; reset.textContent = "Reset layout";
-  reset.addEventListener("click", () => { if (confirm("Put every box back where it started?")) { layout = clone(DEFAULT); apply(); save(); } });
+  reset.addEventListener("click", () => { if (confirm("Put every box back where it started?")) { layout = { ...clone(DEFAULT), colors: layout.colors }; apply(); save(); } });
   tray.append(reset);
 }
 
