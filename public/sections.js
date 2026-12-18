@@ -698,7 +698,7 @@ export function renderCards(state = {}) {
   renderSportBox().catch((e) => console.warn("sport box", e));
   renderNewsBox().catch((e) => console.warn("news box", e));
   renderComingUp(state).catch((e) => console.warn("coming up", e));
-  if (document.documentElement.dataset.theme === "dashboard") renderStats(state).catch((e) => console.warn("stats", e));
+  renderStats().catch((e) => console.warn("sections", e));
 }
 
 // ---------- Dashboard theme: stat cards with mini bar charts ----------
@@ -735,63 +735,99 @@ function statCard({ label, value, unit, chart, foot, footClass, href }) {
 
 const C = { blue: "#3b82f6", purple: "#8b5cf6", orange: "#f97316", green: "#22c55e", red: "#ef4444" };
 
-async function renderStats({ items = [], done = new Set() } = {}) {
-  const row = document.getElementById("stat-row");
-  const now = new Date();
-  const wd = ((now.getDay() + 6) % 7) + 1;
-  const todays = items.filter((i) => i.days.includes(wd));
-  const doneToday = todays.filter((i) => done.has(i.id)).length;
+// ---------- Main sections across the top: News, Calendar, Weather, Sports, Household, Stocks ----------
+function secCard({ icon, label, value, unit, chart, lines = [], foot, footClass, href }) {
+  return h("a", { class: "stat sec", href },
+    h("div", { class: "stat-top" },
+      h("div", { class: "sec-main" }, h("div", { class: "stat-label" }, icon, " ", label, h("span", { class: "sec-open" }, "›")),
+        value != null ? h("div", { class: "stat-value" }, value, unit ? h("span", { class: "stat-unit" }, " " + unit) : "") : ""),
+      chart || ""),
+    lines.length ? h("div", { class: "sec-lines" }, ...lines.map((l) => h("div", { class: "sec-line" }, l))) : "",
+    foot ? h("div", { class: "stat-foot " + (footClass || "") }, foot) : "");
+}
+const shortDay = (d) => new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
-  // last 7 days of ticks
-  const days = [...Array(7)].map((_, i) => todayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + i)));
-  const comp = await ctx.store.completionsSince(days[0]).catch(() => []);
-  const perDay = days.map((d) => comp.filter((c) => c.day === d).length);
-  const avg = perDay.slice(0, 6).reduce((a, b) => a + b, 0) / 6;
-
-  const cards = [
-    statCard({
-      label: "Routine today", value: `${doneToday}/${todays.length}`, chart: bars(perDay, C.blue, { fade: true }),
-      foot: avg ? `${perDay[6] >= avg ? "▲" : "▼"} vs ${avg.toFixed(1)} a day this week` : "Ticks over the last 7 days",
-      footClass: perDay[6] >= avg ? "up" : "down",
-    }),
-  ];
-  row.replaceChildren(...cards, ...["w", "s", "k"].map(() => h("div", { class: "stat loading" })));
-
-  const [wx_, shop, quotes] = await Promise.all([
-    getWeather().catch(() => null),
-    ctx.store.list("shopping_items").catch(() => []),
-    loadQuotes().then((r) => r.quotes).catch(() => []),
-  ]);
-
-  if (wx_) {
-    const hr = wx_.data.hourly;
+const SEC_BUILD = {
+  async news() {
+    const items = await getNews("video");
+    const fresh = items.filter((i) => Date.now() - new Date(i.date) < 86400_000).length;
+    return { icon: "📰", label: "News", value: fresh, unit: "new today", href: "#news",
+      lines: items.slice(0, 2).map((i) => i.title), foot: "AI and generative video" };
+  },
+  async calendar() {
+    const data = await loadCalendarData();
+    const today = todayKey(), end = isoOf(dayNum(today) + 21);
+    const map = eventsByDay(data, today, end);
+    const todays = (map.get(today) || []).filter((e) => e.grid);
+    const next = [];
+    for (const [iso, evs] of [...map.entries()].sort((x, y) => x[0].localeCompare(y[0]))) {
+      if (iso <= today) continue;
+      const seen = new Set();
+      for (const e of evs.filter((e) => e.grid)) { if (seen.has(e.title)) continue; seen.add(e.title); next.push(`${shortDay(iso + "T12:00")} · ${e.icon} ${e.title}`); }
+      if (next.length >= 2) break;
+    }
+    return { icon: "📅", label: "Calendar", value: todays.length, unit: todays.length === 1 ? "thing today" : "things today", href: "#calendar",
+      lines: next.slice(0, 2), foot: todays.length ? todays.map((e) => e.title).join(" · ") : "Nothing else on today" };
+  },
+  async weather() {
+    const w = await getWeather();
+    const hr = w.data.hourly, d = w.data.daily;
     const i0 = Math.max(0, hr.time.findIndex((t) => new Date(t) >= new Date(Date.now() - 3600_000)));
     const temps = hr.temperature_2m.slice(i0, i0 + 12);
-    const d = wx_.data.daily;
-    cards.push(statCard({
-      label: "Weather", value: `${Math.round(wx_.data.current.temperature_2m)}°`, unit: wx(wx_.data.current.weather_code)[1],
+    const rainAt = hr.precipitation_probability.slice(i0, i0 + 12).findIndex((p) => p >= 50);
+    return { icon: wx(w.data.current.weather_code)[0], label: "Weather", value: `${Math.round(w.data.current.temperature_2m)}°`, unit: wx(w.data.current.weather_code)[1],
       chart: bars(temps.map((t) => t - Math.min(...temps) + 1), C.purple), href: "#weather",
-      foot: `H ${Math.round(d.temperature_2m_max[0])}° · L ${Math.round(d.temperature_2m_min[0])}° · rain ${d.precipitation_probability_max[0] ?? 0}%`,
-    }));
-  }
-  const left = shop.filter((i) => !i.done);
-  const byCat = CATEGORIES.map((c) => left.filter((i) => i.category === c).length).filter((n) => n > 0);
-  cards.push(statCard({
-    label: "Shopping list", value: left.length, unit: left.length === 1 ? "item" : "items",
-    chart: bars(byCat.length ? byCat : [0], C.orange), href: "#shopping",
-    foot: shop.length - left.length ? `${shop.length - left.length} in the basket` : "Nothing ticked yet",
-  }));
-  const valid = quotes.filter((q) => !q.error);
-  if (valid.length) {
+      lines: [rainAt >= 0 ? `Rain likely from ${hr.time[i0 + rainAt].slice(11, 16)}` : "No rain expected in the next 12 hours"],
+      foot: `H ${Math.round(d.temperature_2m_max[0])}° · L ${Math.round(d.temperature_2m_min[0])}° · ${w.place || ""}` };
+  },
+  async sports() {
+    const follows = await ctx.store.list("sports_follows");
+    const team = follows.find((f) => f.league !== "rss");
+    if (!team) return { icon: "⚽", label: "Sports", value: null, href: "#sports", lines: ["Pick teams and sports to follow"] };
+    const t = await ctx.store.feeds({ type: "team", league: team.league, id: team.team_id });
+    const form = t.recent.slice(0, 5).reverse();
+    const nx = t.upcoming[0], last = t.recent[0];
+    const lines = [];
+    if (nx) lines.push(`Next: ${nx.teams.map((x) => x.short).join(" v ")} · ${fmtWhen(nx.date)}`);
+    if (last) lines.push(`Last: ${last.teams.map((x) => `${x.short} ${x.score}`).join(" – ")}`);
+    const formEl = h("span", { class: "sec-form" }, ...form.map((e) => h("span", { class: "res res-" + (e.result || "D") }, e.result || "–")));
+    return { icon: "⚽", label: "Sports", value: formEl, href: "#sports", lines, foot: `${team.team_name} · cricket and squash inside` };
+  },
+  async household() {
+    const [bins, items] = await Promise.all([loadBinData(), ctx.store.list("shopping_items").catch(() => [])]);
+    const left = items.filter((i) => !i.done).length;
+    const next = binDays(bins, 1)[0];
+    return { icon: "🏠", label: "Household", value: left, unit: left === 1 ? "item to buy" : "items to buy", href: "#household",
+      lines: [next ? `🗑️ ${binWhen(next[0])}: ${next[1].join(", ")}` : "🗑️ Add your bin days"], foot: "Bins and shopping" };
+  },
+  async stocks() {
+    const { quotes } = await loadQuotes();
+    const valid = quotes.filter((q) => !q.error);
+    if (!valid.length) return { icon: "📈", label: "Stocks", value: null, href: "#stocks", lines: ["Add stocks to watch"] };
     const up = valid.filter((q) => q.changePct >= 0).length;
     const avgPct = valid.reduce((a, q) => a + q.changePct, 0) / valid.length;
-    cards.push(statCard({
-      label: "Watchlist", value: `${up}/${valid.length}`, unit: "up today",
+    const movers = [...valid].sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct)).slice(0, 2);
+    return { icon: "📈", label: "Stocks", value: `${up}/${valid.length}`, unit: "up today",
       chart: bars(valid.map((q) => q.changePct), C.green, { colorFor: (v) => (v >= 0 ? C.green : C.red) }), href: "#stocks",
-      foot: `${avgPct >= 0 ? "▲" : "▼"} ${Math.abs(avgPct).toFixed(2)}% average`, footClass: avgPct >= 0 ? "up" : "down",
-    }));
+      lines: movers.map((q) => `${label(q.symbol, q.name)} ${pct(q.changePct)}`),
+      foot: `${avgPct >= 0 ? "▲" : "▼"} ${Math.abs(avgPct).toFixed(2)}% average`, footClass: avgPct >= 0 ? "up" : "down" };
+  },
+};
+const SEC_ORDER = ["news", "calendar", "weather", "sports", "household", "stocks"];
+
+async function renderStats() {
+  const row = document.getElementById("stat-row");
+  if (!row) return;
+  // keep the cards in place while they refresh, so nothing jumps around
+  if (row.children.length !== SEC_ORDER.length || !row.querySelector(".sec")) {
+    row.replaceChildren(...SEC_ORDER.map((k) => secCard({ icon: "", label: SECTION_META[k === "sports" ? "sports" : k]?.title || k, value: null, href: "#" + k, lines: ["Loading…"] })));
   }
-  row.replaceChildren(...cards);
+  await Promise.all(SEC_ORDER.map(async (k, i) => {
+    let card;
+    try { card = secCard(await SEC_BUILD[k]()); }
+    catch (e) { card = secCard({ icon: "", label: k[0].toUpperCase() + k.slice(1), value: null, href: "#" + k, lines: ["Couldn't load right now"] }); }
+    row.children[i]?.replaceWith(card);
+  }));
 }
 
 // ---------- Dashboard theme: "Coming up" activity list ----------
