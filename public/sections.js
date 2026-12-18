@@ -260,7 +260,7 @@ async function stocksCard(el) {
   try {
     const { list, quotes } = await loadQuotes();
     if (!list.length) return el.replaceChildren(h("div", { class: "muted small" }, "Add stocks to watch"));
-    el.replaceChildren(...quotes.slice(0, 8).map((q) =>
+    el.replaceChildren(...quotes.slice(0, 12).map((q) =>
       h("div", { class: "mini-row" }, h("b", {}, label(q.symbol, q.name)), h("span", { class: "grow" }),
         q.error ? h("span", { class: "muted small" }, "n/a") : h("span", { class: q.changePct >= 0 ? "up" : "down" }, pct(q.changePct)))));
   } catch (e) {
