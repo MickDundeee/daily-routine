@@ -397,3 +397,4 @@ a.sport-line:hover { text-decoration: underline; }
   html[data-theme="dashboard"] .stat-row { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 .activity, .act > .grow, .mini-row > .grow, .sec-main { min-width: 0; }
+.activity, .sport-list { grid-template-columns: minmax(0, 1fr); }
