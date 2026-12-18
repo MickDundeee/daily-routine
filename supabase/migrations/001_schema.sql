@@ -182,3 +182,13 @@ returns void language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.prune_reminder_log() from public, anon, authenticated;
 grant execute on function public.prune_reminder_log() to service_role;
+
+-- ---------------------------------------------------------------
+-- Table access for the app (newer Supabase projects don't grant
+-- this automatically). Row Level Security above still applies.
+-- ---------------------------------------------------------------
+grant select, insert, update, delete on public.profiles, public.routine_items,
+  public.completions, public.push_subscriptions to authenticated;
+grant select on public.daily_summaries to authenticated;
+grant select, insert, update, delete on public.profiles, public.routine_items, public.completions,
+  public.push_subscriptions, public.reminder_log, public.daily_summaries to service_role;
