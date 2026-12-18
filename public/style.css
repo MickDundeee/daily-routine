@@ -306,7 +306,8 @@ html[data-theme="dashboard"] .down { color: #ef4444; }
 @media (max-width: 899px) { html[data-theme="dashboard"] .sidebar.dash-only { display: none !important; } }
 
 /* Sport box on Today */
-.col-side { display: grid; gap: .75rem; align-content: start; }
+.col-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-content: start; min-width: 0; }
+.col-side > .card, .sport-list, .sport-group { min-width: 0; }
 #sport-box { margin-top: .75rem; }
 #sport-box h2 { font-size: 1rem; }
 .sport-list { display: grid; gap: .2rem; }
