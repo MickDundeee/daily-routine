@@ -35,6 +35,7 @@ const SECTION_META = {
   news: { title: "AI news", icon: "🤖" },
   household: { title: "Household", icon: "🏠" },
   calendar: { title: "Calendar", icon: "📅" },
+  automation: { title: "Automation", icon: "⚙️" },
 };
 export const SECTION_NAMES = Object.keys(SECTION_META);
 export const sectionLabel = (s) => (SECTION_META[s] ? `${SECTION_META[s].icon} ${SECTION_META[s].title}` : "");
@@ -411,11 +412,20 @@ const FOOTBALL_LEAGUES = [
 const fmtWhen = (iso) =>
   new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
+const logo = (t, size = 18) => t?.logo ? h("img", { class: "team-logo", src: t.logo, alt: "", width: size, height: size, loading: "lazy" }) : "";
+// "🛡 Spurs v 🛡 Liverpool" with each team's badge
+const vsNode = (teams, withScore = false) => h("span", { class: "vs" }, ...teams.flatMap((t, i) => [
+  i ? h("span", { class: "muted" }, withScore ? " – " : " v ") : "", logo(t), " ", (t.short || t.name) + (withScore ? ` ${t.score ?? ""}` : "")]));
+
+// live, or finished/starting within a couple of days
+const cricketRecent = (c) => c.state === "in" || Math.abs(new Date(c.state === "post" ? c.endDate || c.date : c.date) - Date.now()) < 2.5 * 86400_000;
+const cricketLine = (c) => h("span", {}, "🏏 ", ...c.teams.flatMap((t, i) => [i ? " v " : "", logo(t, 14), ` ${t.short} ${t.score || ""}`]),
+  c.summary ? h("span", { class: "muted" }, ` · ${c.summary}`) : "");
+
 function matchLine(e, teamId) {
-  const [a, b] = e.teams;
-  const vs = e.teams.map((t) => t.short || t.name).join(" v ");
+  const vs = vsNode(e.teams);
   if (e.completed) {
-    const score = e.teams.map((t) => `${t.short || t.name} ${t.score ?? ""}`).join(" – ");
+    const score = vsNode(e.teams, true);
     return h("div", { class: "match" }, h("span", { class: "res res-" + (e.result || "D") }, e.result || "–"),
       h("div", { class: "grow" }, score, h("div", { class: "muted small" }, `${new Date(e.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ${e.competition}`)));
   }
@@ -469,7 +479,14 @@ async function sportsPanel(body) {
       return h("div", { class: "card" }, head, h("p", { class: "msg" }, e.message));
     }
   }));
-  body.replaceChildren(
+  const cric = (await ctx.store.feeds({ type: "cricket", team: "England" }).catch(() => [])).filter(cricketRecent);
+  const cricCard = cric.length ? h("div", { class: "card" }, h("h3", {}, "🏏 England cricket scores"),
+    ...cric.slice(0, 3).map((c) => h("a", { class: "cric", href: c.link, target: "_blank", rel: "noopener" },
+      h("div", { class: "row" }, h("span", { class: "res " + (c.state === "in" ? "res-next" : "res-D") }, c.state === "in" ? "LIVE" : c.state === "post" ? "FT" : "▸"),
+        h("b", { class: "grow" }, c.description || c.name)),
+      ...c.teams.map((t) => h("div", { class: "cric-team" }, logo(t, 20), h("span", { class: "grow" }, t.name), h("b", { class: "mono" }, t.score || ""))),
+      h("div", { class: "muted small" }, [c.status, c.day ? `Day ${c.day}` : "", c.summary].filter(Boolean).join(" · "))))) : "";
+  body.replaceChildren(cricCard,
     ...(blocks.length ? blocks : [h("p", { class: "empty" }, "You're not following anything yet.")]),
     h("div", { class: "row" },
       h("button", { onclick: () => addTeam(body) }, "+ Football team"),
@@ -686,7 +703,7 @@ async function foodPanel(body) {
 // Cards on the Today screen + panel routing
 // =====================================================================
 const CARD_RENDER = { household: householdCard, news: newsCard, stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
-const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel, calendar: calendarPanel };
+const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel, calendar: calendarPanel, automation: automationPanel };
 
 export function renderCards() {
   renderStats().catch((e) => console.warn("sections", e));
@@ -780,9 +797,11 @@ const SEC_BUILD = {
     const form = t.recent.slice(0, 5).reverse();
     const nx = t.upcoming[0], last = t.recent[0];
     const lines = [];
-    if (nx) lines.push(`Next: ${nx.teams.map((x) => x.short).join(" v ")} · ${fmtWhen(nx.date)}`);
-    if (last) lines.push(`Last: ${last.teams.map((x) => `${x.short} ${x.score}`).join(" – ")}`);
-    for (const n of t.upcoming.slice(1, 3)) lines.push(`Then: ${n.teams.map((x) => x.short).join(" v ")} · ${fmtWhen(n.date)}`);
+    const cric = (await ctx.store.feeds({ type: "cricket", team: "England" }).catch(() => [])).filter(cricketRecent);
+    for (const c of cric.slice(0, 1)) lines.push(cricketLine(c));
+    if (nx) lines.push(h("span", {}, "Next: ", vsNode(nx.teams), ` · ${fmtWhen(nx.date)}`));
+    if (last) lines.push(h("span", {}, "Last: ", vsNode(last.teams, true)));
+    for (const n of t.upcoming.slice(1, 3)) lines.push(h("span", {}, "Then: ", vsNode(n.teams), ` · ${fmtWhen(n.date)}`));
     for (const f of follows.filter((f) => f.league === "rss")) {
       const items = await ctx.store.feeds({ type: "rss", url: f.team_id }).catch(() => []);
       if (items[0]) lines.push(`${sportIcon(f)} ${items[0].title}`);
@@ -813,7 +832,9 @@ const SEC_BUILD = {
       foot: `${avgPct >= 0 ? "▲" : "▼"} ${Math.abs(avgPct).toFixed(2)}% average`, footClass: avgPct >= 0 ? "up" : "down" };
   },
 };
-const SEC_ORDER = ["news", "calendar", "weather", "sports", "household", "stocks"];
+SEC_BUILD.automation = async () => ({ icon: "⚙️", label: "Automation", value: null, href: "#automation",
+  lines: ["Nothing set up yet", "Tell Claude what you'd like this to do"] });
+const SEC_ORDER = ["news", "calendar", "weather", "sports", "household", "stocks", "automation"];
 
 async function renderStats() {
   await Promise.all(SEC_ORDER.map(async (k) => {
@@ -1334,3 +1355,10 @@ async function calendarPanel(body) {
     h("p", { class: "muted small center" }, "Shows your events, school holidays, birthdays, bin days, Spurs games and meals. Routine items and meals are listed under each day."));
 }
 export function resetCalendar() { calState.data = null; }
+
+// ---------- Automation (to be filled in later) ----------
+async function automationPanel(body) {
+  body.replaceChildren(h("div", { class: "card" }, h("h3", {}, "⚙️ Automation"),
+    h("p", { class: "small" }, "This space is ready for things you want to run by themselves, such as a morning summary, smart home routines or solar panel checks."),
+    h("p", { class: "muted small" }, "Tell Claude in your project chat what you'd like here.")));
+}

@@ -70,6 +70,7 @@ function simplifyEvent(e: any, teamId: string) {
     id: String(t.team?.id ?? t.id),
     name: t.team?.displayName,
     short: t.team?.shortDisplayName || t.team?.abbreviation,
+    logo: t.team?.logos?.[0]?.href || t.team?.logo || null,
     homeAway: t.homeAway,
     score: typeof t.score === "object" ? t.score?.displayValue : t.score,
     winner: t.winner,
@@ -219,6 +220,26 @@ async function ics(url: string) {
   return out.sort((a, b) => a.start.localeCompare(b.start));
 }
 
+// ---------- live cricket (ESPN scoreboard header) ----------
+async function cricket(team: string) {
+  const j = await getJson("https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=cricket");
+  const out: unknown[] = [];
+  for (const l of j.sports?.[0]?.leagues ?? []) for (const e of l.events ?? []) {
+    const comps = e.competitors ?? [];
+    if (!comps.some((c: any) => (c.displayName || c.name) === team)) continue;
+    out.push({
+      id: e.id, name: e.name, description: e.description, league: l.name, date: e.date, endDate: e.endDate,
+      state: e.fullStatus?.type?.state ?? e.status, status: e.fullStatus?.type?.description ?? e.summary,
+      summary: e.fullStatus?.longSummary || e.fullStatus?.summary || "", day: e.fullStatus?.dayNumber ?? null,
+      link: e.link,
+      teams: comps.map((c: any) => ({ name: c.displayName || c.name, short: c.abbreviation, score: c.score || "", logo: c.logo || null, winner: !!c.winner })),
+    });
+  }
+  // live first, then the most recent / next
+  const rank = (x: any) => (x.state === "in" ? 0 : x.state === "post" ? 1 : 2);
+  return out.sort((a: any, b: any) => rank(a) - rank(b) || a.date.localeCompare(b.date));
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const reply = (data: unknown, status = 200) =>
@@ -241,6 +262,8 @@ Deno.serve(async (req) => {
         return reply(await cached(`t:${body.league}:${body.id}`, 300_000, () => team(body.league, String(body.id))));
       case "teams":
         return reply(await cached("ts:" + body.league, 86400_000, () => teams(String(body.league))));
+      case "cricket":
+        return reply(await cached("c:" + body.team, 120_000, () => cricket(String(body.team || "England"))));
       case "ics":
         return reply(await cached("i:" + body.url, 3 * 3600_000, () => ics(String(body.url))));
       case "news":

@@ -9,11 +9,12 @@ const WIDGETS = {
   sports: "Sports",
   household: "Household",
   stocks: "Stocks",
+  automation: "Automation",
 };
 const DEFAULT = {
   v: 2,
-  order: ["news", "calendar", "weather", "sports", "household", "stocks"],
-  w: { news: 4, calendar: 4, weather: 4, sports: 4, household: 4, stocks: 4 },
+  order: ["news", "calendar", "weather", "sports", "household", "stocks", "automation"],
+  w: { news: 4, calendar: 4, weather: 4, sports: 4, household: 4, stocks: 4, automation: 4 },
   h: {},
   hidden: [],
 };
