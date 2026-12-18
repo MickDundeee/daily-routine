@@ -1046,6 +1046,15 @@ function binForm(body, b) {
   });
 }
 
+const CLAUDE_PROJECT = "https://claude.ai/code/project/chan_019deeAuzVwGti3BcYFiAbpJ";
+const CHECK_REQUEST = "Please check my bin collection dates on the Waltham Forest council website (including any bank holiday changes) and update the Household section of my routine app.";
+async function askClaudeToCheck() {
+  let copied = false;
+  try { await navigator.clipboard.writeText(CHECK_REQUEST); copied = true; } catch { /* clipboard blocked */ }
+  window.open(CLAUDE_PROJECT, "_blank", "noopener");
+  ctx.toast(copied ? "Request copied. Paste it into the Claude chat and send." : CHECK_REQUEST);
+}
+
 async function householdPanel(body) {
   body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
   const bins = await loadBinData();
@@ -1069,7 +1078,9 @@ async function householdPanel(body) {
       : h("div", {},
           h("p", { class: "small" }, "Add each bin with its next collection date and how often it's collected. You'll get a reminder the evening before."),
           h("div", { class: "row wrap" }, BIN_PRESETS.map(([n, c]) => h("button", { onclick: () => binForm(body, { name: n, color: c, every_weeks: n === "Rubbish" || n === "Garden waste" ? 2 : 1, start_date: todayKey(), remind: true, remind_time: "19:00", id: null, _new: true }) }, "+ " + n)))),
-    h("p", { class: "muted small" }, h("a", { href: "https://www.walthamforest.gov.uk/rubbish-and-recycling/household-bin-collections/check-your-collection-days", target: "_blank", rel: "noopener" }, "Check your collection days on the Waltham Forest website ›")));
+    h("div", { class: "row wrap", style: "margin-top:.6rem" },
+      h("button", { onclick: askClaudeToCheck }, "🤖 Ask Claude to check dates")),
+    h("p", { class: "muted small" }, "Copies a request and opens your Claude project. Paste it into the chat and send."));
   const fmt = (iso) => new Date(`${iso}T12:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
   const changesCard = h("div", { class: "card" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, "📅 Holiday date changes"), h("button", { onclick: () => formDialog({
