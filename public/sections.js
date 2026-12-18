@@ -218,8 +218,11 @@ function changeLocation(body) {
 // =====================================================================
 // STOCKS (prices via our "feeds" function)
 // =====================================================================
-const money = (v, cur) => {
+const INDEX_LABEL = { "^IXIC": "Nasdaq", "^NDX": "Nasdaq 100", "^FTSE": "FTSE 100", "^DJI": "Dow Jones", "^GSPC": "S&P 500" };
+const label = (sym, name) => (sym?.startsWith("^") ? INDEX_LABEL[sym] || name || sym : sym);
+const money = (v, cur, sym = "") => {
   if (v == null || isNaN(v)) return "—";
+  if (sym.startsWith("^")) return new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 }).format(v) + " pts";
   if (cur === "GBp") return `${v.toFixed(2)}p`;
   try {
     return new Intl.NumberFormat("en-GB", { style: "currency", currency: cur || "USD" }).format(v);
@@ -254,8 +257,8 @@ async function stocksCard(el) {
   try {
     const { list, quotes } = await loadQuotes();
     if (!list.length) return el.replaceChildren(h("div", { class: "muted small" }, "Add stocks to watch"));
-    el.replaceChildren(...quotes.slice(0, 5).map((q) =>
-      h("div", { class: "mini-row" }, h("b", {}, q.symbol), h("span", { class: "grow" }),
+    el.replaceChildren(...quotes.slice(0, 8).map((q) =>
+      h("div", { class: "mini-row" }, h("b", {}, label(q.symbol, q.name)), h("span", { class: "grow" }),
         q.error ? h("span", { class: "muted small" }, "n/a") : h("span", { class: q.changePct >= 0 ? "up" : "down" }, pct(q.changePct)))));
   } catch (e) {
     el.replaceChildren(h("div", { class: "muted small" }, e.message));
@@ -290,13 +293,13 @@ async function stocksPanel(body) {
     rows = list.map((w) => {
       const q = quotes.find((x) => x.symbol === w.symbol) || { symbol: w.symbol, error: "no data" };
       return h("li", { class: "item stock" },
-        h("div", { class: "grow" }, h("b", {}, w.symbol), h("div", { class: "muted small ellipsis" }, q.name || w.name || "")),
+        h("div", { class: "grow" }, h("b", {}, label(w.symbol, w.name)), h("div", { class: "muted small ellipsis" }, q.name || w.name || "")),
         q.error ? h("span", { class: "muted small" }, "No price") : sparkline(q.closes),
         h("div", { class: "right" },
-          h("div", {}, q.error ? "" : money(q.price, q.currency)),
+          h("div", {}, q.error ? "" : money(q.price, q.currency, q.symbol)),
           h("div", { class: "small " + (q.changePct >= 0 ? "up" : "down") }, q.error ? "" : pct(q.changePct))),
         h("button", { class: "icon-btn", title: "Remove", onclick: async () => {
-          if (!confirm(`Stop watching ${w.symbol}?`)) return;
+          if (!confirm(`Stop watching ${label(w.symbol, w.name)}?`)) return;
           await ctx.store.remove("watchlist", w.symbol);
           stocksPanel(body);
         } }, "✕"));
