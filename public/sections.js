@@ -1108,6 +1108,7 @@ async function householdPanel(body) {
 // ---------- Calendar: everything the app knows, by day ----------
 const CAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const calState = { month: null, selected: null, data: null };
+const HOLIDAY_WORDS = /holiday|half[- ]?term|inset|training day|staff development|term (starts|ends|begins)|start of term|end of term|first day|last day|school closed|closure|closed|bank holiday|break[s]? up|return to school|pupils return/i;
 
 async function loadCalendarData() {
   const [items, birthdays, bins, meals, events, follows] = await Promise.all([
@@ -1118,6 +1119,14 @@ async function loadCalendarData() {
     ctx.store.list("events").catch(() => []),
     ctx.store.list("sports_follows").catch(() => []),
   ]);
+  const subs = await ctx.store.list("calendar_subs").catch(() => []);
+  const subEvents = [];
+  await Promise.all(subs.map(async (c) => {
+    try {
+      const evs = await ctx.store.feeds({ type: "ics", url: c.url });
+      for (const e of evs) if (!c.only_holidays || HOLIDAY_WORDS.test(e.title)) subEvents.push({ ...e, sub: c });
+    } catch (err) { console.warn("calendar", c.name, err); }
+  }));
   let fixtures = [];
   await Promise.all(follows.filter((f) => f.league !== "rss").map(async (f) => {
     try {
@@ -1125,7 +1134,7 @@ async function loadCalendarData() {
       fixtures.push(...[...t.recent, ...t.upcoming].map((e) => ({ ...e, team: f.team_name })));
     } catch { /* offline */ }
   }));
-  return { items, birthdays, bins, meals, events, fixtures };
+  return { items, birthdays, bins, meals, events, fixtures, subs, subEvents };
 }
 
 // collection dates for one bin between two days (inclusive), with holiday moves applied
@@ -1173,6 +1182,16 @@ function eventsByDay(data, fromIso, toIso) {
     const score = f.completed ? " " + f.teams.map((x) => x.score).join("–") : "";
     add(todayKey(dt), { kind: "sport", time: dt.toTimeString().slice(0, 5), title: f.teams.map((x) => x.short).join(" v ") + score, icon: "⚽", color: "#22c55e", grid: true, href: "#sports" });
   }
+  for (const e of data.subEvents || []) {
+    if (e.allDay) {
+      const last = e.end ? dayNum(e.end) - 1 : dayNum(e.start); // .ics all-day end dates are exclusive
+      for (let n = Math.max(dayNum(e.start), dayNum(fromIso)); n <= Math.min(last, dayNum(toIso)); n++)
+        add(isoOf(n), { kind: "school", title: e.title, notes: e.sub.name, icon: "🏫", color: e.sub.color, grid: true });
+    } else {
+      const dt = new Date(e.start);
+      add(todayKey(dt), { kind: "school", time: dt.toTimeString().slice(0, 5), title: e.title, notes: e.sub.name, icon: "🏫", color: e.sub.color, grid: true });
+    }
+  }
   for (const ev of data.events) add(ev.date, { kind: "event", time: ev.time ? String(ev.time).slice(0, 5) : null, title: ev.title, notes: ev.notes, icon: "📌", color: "#ef4444", grid: true, event: ev });
   for (const list of map.values()) list.sort((a, b) => (a.time || "00:00").localeCompare(b.time || "00:00"));
   return map;
@@ -1194,6 +1213,24 @@ function eventForm(body, ev, date) {
       calendarPanel(body);
     },
     onDelete: ev ? async () => { await ctx.store.remove("events", ev.id); calState.data = null; calendarPanel(body); } : null,
+  });
+}
+
+function subForm(body, c) {
+  formDialog({
+    title: c ? `Edit ${c.name}` : "Link a calendar",
+    fields: [
+      { name: "name", label: "Name", required: true, value: c?.name || "" },
+      { name: "url", label: "Public calendar link (.ics, Google Calendar)", required: true, value: c?.url || "", placeholder: "https://calendar.google.com/calendar/ical/…/public/basic.ics" },
+      { name: "only_holidays", label: "Show", type: "select", value: c ? String(c.only_holidays) : "true", options: [["true", "Holidays, INSET days and term dates only"], ["false", "All events"]] },
+      { name: "color", label: "Colour", type: "color", value: c?.color || "#0ea5e9" },
+    ],
+    onSave: async (v) => {
+      const row = { name: v.name.trim(), url: v.url.trim(), only_holidays: v.only_holidays === "true", color: v.color };
+      if (c) await ctx.store.update("calendar_subs", c.id, row); else await ctx.store.insert("calendar_subs", row);
+      calState.data = null; calendarPanel(body);
+    },
+    onDelete: c ? async () => { await ctx.store.remove("calendar_subs", c.id); calState.data = null; calendarPanel(body); } : null,
   });
 }
 
@@ -1243,7 +1280,13 @@ async function calendarPanel(body) {
           h("div", { class: "grow" }, h("div", { class: "act-title ellipsis" }, e.title), e.notes ? h("div", { class: "muted small ellipsis" }, e.notes) : ""),
           e.time ? h("div", { class: "muted small act-when" }, e.time) : "")))
       : h("p", { class: "muted small" }, "Nothing on this day."));
-  body.replaceChildren(h("div", { class: "card cal-card" }, head, grid), dayCard,
-    h("p", { class: "muted small center" }, "Shows your events, birthdays, bin days, Spurs games and meals. Routine items and meals are listed under each day."));
+  const subsCard = h("div", { class: "card" },
+    h("div", { class: "row" }, h("h3", { class: "grow" }, "🏫 Linked calendars"), h("button", { onclick: () => subForm(body, null) }, "+ Add")),
+    (calState.data.subs || []).length
+      ? h("ul", { class: "list" }, calState.data.subs.map((c) => h("li", { class: "item", style: "cursor:pointer", onclick: () => subForm(body, c) },
+          binDot(c.color), h("div", { class: "grow" }, h("b", {}, c.name), h("div", { class: "muted small" }, c.only_holidays ? "Holidays, INSET days and term dates only" : "All events")))))
+      : h("p", { class: "muted small" }, "Link a public calendar, such as a school's Google Calendar, to see its holidays here."));
+  body.replaceChildren(h("div", { class: "card cal-card" }, head, grid), dayCard, subsCard,
+    h("p", { class: "muted small center" }, "Shows your events, school holidays, birthdays, bin days, Spurs games and meals. Routine items and meals are listed under each day."));
 }
 export function resetCalendar() { calState.data = null; }

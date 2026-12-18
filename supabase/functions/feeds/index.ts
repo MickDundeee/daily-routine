@@ -187,6 +187,38 @@ async function news(topic: string) {
     .slice(0, 20);
 }
 
+// ---------- calendars (.ics, e.g. a school's public Google Calendar) ----------
+const ICS_HOSTS = ["calendar.google.com"];
+function icsDate(v: string) {
+  // 20261221 (all day) or 20261221T093000Z / 20261221T093000
+  const m = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?/);
+  if (!m) return null;
+  if (!m[4]) return { date: `${m[1]}-${m[2]}-${m[3]}`, allDay: true };
+  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${m[7] ? "Z" : ""}`;
+  return { date: iso, allDay: false };
+}
+async function ics(url: string) {
+  const u = new URL(url);
+  if (u.protocol !== "https:" || !ICS_HOSTS.includes(u.hostname)) throw new Error("calendar not allowed");
+  const r = await fetch(u, { headers: UA });
+  if (!r.ok) throw new Error("calendar answered " + r.status);
+  const text = (await r.text()).replace(/\r?\n[ \t]/g, ""); // unfold long lines
+  const from = Date.now() - 120 * 86400_000, to = Date.now() + 450 * 86400_000;
+  const out: { title: string; start: string; end: string | null; allDay: boolean }[] = [];
+  for (const block of text.split("BEGIN:VEVENT").slice(1)) {
+    const body = block.split("END:VEVENT")[0];
+    const field = (name: string) => body.match(new RegExp(`^${name}(?:;[^:\\n]*)?:(.*)$`, "m"))?.[1]?.trim() ?? "";
+    if (/RRULE:/.test(body)) continue; // repeating events aren't holidays; skip them
+    const start = icsDate(field("DTSTART")), end = icsDate(field("DTEND"));
+    if (!start) continue;
+    const t = Date.parse(start.allDay ? start.date + "T12:00:00Z" : start.date);
+    if (t < from || t > to) continue;
+    const title = field("SUMMARY").replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\n/g, " ");
+    out.push({ title, start: start.date, end: end?.date ?? null, allDay: start.allDay });
+  }
+  return out.sort((a, b) => a.start.localeCompare(b.start));
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const reply = (data: unknown, status = 200) =>
@@ -209,6 +241,8 @@ Deno.serve(async (req) => {
         return reply(await cached(`t:${body.league}:${body.id}`, 300_000, () => team(body.league, String(body.id))));
       case "teams":
         return reply(await cached("ts:" + body.league, 86400_000, () => teams(String(body.league))));
+      case "ics":
+        return reply(await cached("i:" + body.url, 3 * 3600_000, () => ics(String(body.url))));
       case "news":
         return reply(await cached("n:" + body.topic, 900_000, () => news(String(body.topic))));
       case "rss":
