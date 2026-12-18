@@ -221,7 +221,8 @@ function changeLocation(body) {
 // STOCKS (prices via our "feeds" function)
 // =====================================================================
 const INDEX_LABEL = { "^IXIC": "Nasdaq", "^NDX": "Nasdaq 100", "^FTSE": "FTSE 100", "^DJI": "Dow Jones", "^GSPC": "S&P 500" };
-const label = (sym, name) => (sym?.startsWith("^") ? INDEX_LABEL[sym] || name || sym : sym);
+const CRYPTO_LABEL = { "BTC-GBP": "Bitcoin", "ETH-GBP": "Ethereum", "BTC-USD": "Bitcoin", "ETH-USD": "Ethereum" };
+const label = (sym, name) => (sym?.startsWith("^") ? INDEX_LABEL[sym] || name || sym : CRYPTO_LABEL[sym] || sym);
 const money = (v, cur, sym = "") => {
   if (v == null || isNaN(v)) return "—";
   if (sym.startsWith("^")) return new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 }).format(v) + " pts";

@@ -58,7 +58,7 @@ async function search(q: string) {
     `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=8&newsCount=0`,
   );
   return (j.quotes ?? [])
-    .filter((x: any) => ["EQUITY", "ETF", "INDEX", "MUTUALFUND"].includes(x.quoteType))
+    .filter((x: any) => ["EQUITY", "ETF", "INDEX", "MUTUALFUND", "CRYPTOCURRENCY"].includes(x.quoteType))
     .map((x: any) => ({ symbol: x.symbol, name: x.longname || x.shortname, exchange: x.exchDisp || x.exchange }));
 }
 
