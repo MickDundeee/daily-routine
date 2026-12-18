@@ -52,12 +52,19 @@ async function showApp(user) {
 }
 
 // ---------------- data ----------------
-async function refresh() {
+// Live feeds (weather, sport, stocks, news) refresh every 30 minutes;
+// your own routine list keeps in step every minute.
+const FEEDS_EVERY = 30 * 60_000;
+let feedsAt = 0;
+async function refresh(force = true) {
   day = todayKey();
   try {
     [items, done] = await Promise.all([store.listItems(), store.completionsFor(day)]);
     render();
-    if (!panelOpen()) renderCards({ items, done });
+    if (!panelOpen() && (force || Date.now() - feedsAt >= FEEDS_EVERY)) {
+      feedsAt = Date.now();
+      renderCards({ items, done });
+    }
     const summary = await store.getSummary(day);
     $("#summary-card").hidden = !summary;
     if (summary) $("#summary-text").textContent = summary;
@@ -69,9 +76,9 @@ async function refresh() {
 
 // Keep devices in step: refresh when the app comes back into view and every minute
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && appShown) refresh();
+  if (!document.hidden && appShown) refresh(false);
 });
-setInterval(() => appShown && !document.hidden && refresh(), 60_000);
+setInterval(() => appShown && !document.hidden && refresh(false), 60_000);
 
 // Pick up new versions of the app by itself, even if it's never closed:
 // check every 30 minutes and when it comes back into view, then reload quietly
