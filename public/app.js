@@ -198,6 +198,12 @@ function setTab(name) {
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 
 // ---------------- theme ----------------
+const textSelect = $("#text-select");
+textSelect.value = document.documentElement.dataset.text || "small";
+textSelect.addEventListener("change", () => {
+  localStorage.setItem("routine-text", textSelect.value);
+  document.documentElement.dataset.text = textSelect.value;
+});
 const themeSelect = $("#theme-select");
 themeSelect.value = document.documentElement.dataset.theme || "classic";
 themeSelect.addEventListener("change", () => {

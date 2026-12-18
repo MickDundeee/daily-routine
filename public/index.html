@@ -9,7 +9,7 @@
   <link rel="icon" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="style.css" />
-  <script>document.documentElement.dataset.theme = localStorage.getItem("routine-theme") || "classic";</script>
+  <script>document.documentElement.dataset.theme = localStorage.getItem("routine-theme") || "classic"; document.documentElement.dataset.text = localStorage.getItem("routine-text") || "small";</script>
   <script src="config.js"></script>
   <script type="module" src="app.js"></script>
 </head>
@@ -123,6 +123,13 @@
           <select id="theme-select">
             <option value="classic">Classic (light, follows your device)</option>
             <option value="dashboard">Dashboard (dark)</option>
+          </select>
+        </label>
+        <label>Text size
+          <select id="text-select">
+            <option value="small">Compact</option>
+            <option value="medium">Medium</option>
+            <option value="large">Large</option>
           </select>
         </label>
         <p class="muted small">Saved on this device.</p>
