@@ -691,6 +691,7 @@ export function renderCards(state = {}) {
       h("div", { class: "card-head" }, SECTION_META[name].icon, " ", SECTION_META[name].title), body));
     CARD_RENDER[name](body).catch?.((e) => body.replaceChildren(h("div", { class: "muted small" }, e.message)));
   }
+  renderSportBox().catch((e) => console.warn("sport box", e));
   if (document.documentElement.dataset.theme === "dashboard") {
     renderStats(state).catch((e) => console.warn("stats", e));
     renderComingUp(state).catch((e) => console.warn("coming up", e));
@@ -852,4 +853,56 @@ export async function openPanel(name) {
     body.replaceChildren(h("p", { class: "msg" }, e.message));
   }
   return true;
+}
+
+// ---------- Sport box on Today: every followed team and sport at a glance ----------
+function sportIcon(f) {
+  const u = f.team_id || "";
+  if (f.league !== "rss") return "⚽";
+  if (u.includes("/teams/")) return u.includes("/football/") ? "📰" : "🏏";
+  if (u.includes("cricket")) return "🏏";
+  if (u.includes("squash")) return "🎾";
+  if (u.includes("football")) return "⚽";
+  if (u.includes("tennis")) return "🎾";
+  if (u.includes("formula1")) return "🏎️";
+  if (u.includes("rugby")) return "🏉";
+  if (u.includes("golf")) return "⛳";
+  return "🏅";
+}
+function ago(d) {
+  const m = Math.round((Date.now() - new Date(d)) / 60000);
+  if (!isFinite(m)) return "";
+  if (m < 60) return `${Math.max(m, 1)}m ago`;
+  if (m < 1440) return `${Math.round(m / 60)}h ago`;
+  return `${Math.round(m / 1440)}d ago`;
+}
+async function renderSportBox() {
+  const list = document.getElementById("sport-box-list");
+  if (!list) return;
+  const follows = await ctx.store.list("sports_follows");
+  if (!follows.length) return list.replaceChildren(h("a", { class: "muted small", href: "#sports" }, "Pick teams and sports to follow"));
+  // teams first, then news feeds in the order they were added
+  follows.sort((a, b) => (a.league === "rss") - (b.league === "rss"));
+  const groups = await Promise.all(follows.map(async (f) => {
+    const head = h("a", { class: "sport-group-head", href: "#sports" }, h("span", {}, sportIcon(f)), h("span", { class: "grow ellipsis" }, f.team_name));
+    try {
+      if (f.league === "rss") {
+        const items = (await ctx.store.feeds({ type: "rss", url: f.team_id })).slice(0, 2);
+        if (!items.length) return h("div", { class: "sport-group" }, head, h("div", { class: "sport-line muted" }, "No news right now"));
+        return h("div", { class: "sport-group" }, head, ...items.map((it) =>
+          h("a", { class: "sport-line", href: it.link, target: "_blank", rel: "noopener", title: it.title }, it.title, it.date ? h("span", { class: "muted small" }, ago(it.date)) : "")));
+      }
+      const t = await ctx.store.feeds({ type: "team", league: f.league, id: f.team_id });
+      const last = t.recent[0];
+      const lines = [];
+      if (last) lines.push(h("div", { class: "sport-line" }, h("span", { class: "res res-" + (last.result || "D") }, last.result || "–"), " ",
+        last.teams.map((x) => `${x.short} ${x.score}`).join(" – ")));
+      for (const n of t.upcoming.slice(0, 2))
+        lines.push(h("div", { class: "sport-line" }, n.teams.map((x) => x.short).join(" v "), h("span", { class: "muted small" }, fmtWhen(n.date))));
+      return h("div", { class: "sport-group" }, head, ...lines);
+    } catch (e) {
+      return h("div", { class: "sport-group" }, head, h("div", { class: "sport-line muted" }, "Couldn't load right now"));
+    }
+  }));
+  list.replaceChildren(...groups);
 }
