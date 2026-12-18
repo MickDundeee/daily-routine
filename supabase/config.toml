@@ -1,3 +1,6 @@
 # Only used if you deploy with the Supabase command-line tool.
 [functions.send-reminders]
 verify_jwt = false
+
+[functions.feeds]
+verify_jwt = false

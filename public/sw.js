@@ -1,12 +1,13 @@
 // Service worker: makes the app installable and work offline,
 // and shows reminders even when the app is closed.
-const CACHE = "routine-v2";
+const CACHE = "routine-v3";
 const SHELL = [
   "./",
   "index.html",
   "style.css",
   "app.js",
   "store.js",
+  "sections.js",
   "config.js",
   "manifest.webmanifest",
   "icons/icon-192.png",
@@ -69,7 +70,9 @@ self.addEventListener("notificationclick", (e) => {
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
       for (const w of wins) {
-        if (w.url.startsWith(self.registration.scope) && "focus" in w) return w.focus();
+        if (w.url.startsWith(self.registration.scope) && "focus" in w) {
+          return w.focus().then((fw) => (fw && "navigate" in fw ? fw.navigate(target) : fw));
+        }
       }
       return self.clients.openWindow(target);
     })

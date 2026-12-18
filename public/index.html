@@ -47,12 +47,15 @@
     </header>
 
     <section id="tab-today" class="tab">
+      <a id="weather-card" class="card weather-card" href="#weather"></a>
       <div id="summary-card" class="card summary" hidden>
         <h2>Morning summary</h2>
         <div id="summary-text"></div>
       </div>
+      <h3 class="section-h">Today's routine</h3>
       <ul id="today-list" class="list"></ul>
       <p id="today-empty" class="empty" hidden>Nothing scheduled today. Add items in <b>Routine</b>.</p>
+      <div id="section-cards" class="section-grid"></div>
     </section>
 
     <section id="tab-routine" class="tab" hidden>
@@ -92,6 +95,15 @@
     </nav>
   </div>
 
+  <!-- Full-page section (weather, shopping, ...) -->
+  <div id="panel" class="panel" hidden>
+    <header class="panel-head">
+      <button class="back" id="panel-back" aria-label="Back">‹</button>
+      <h2 id="panel-title"></h2>
+    </header>
+    <div id="panel-body" class="panel-body"></div>
+  </div>
+
   <!-- Add / edit item -->
   <dialog id="item-dialog">
     <form id="item-form" method="dialog">
@@ -108,6 +120,17 @@
         </div>
       </fieldset>
       <label>Notes (optional) <input name="notes" maxlength="300" /></label>
+      <label>When tapped, open
+        <select name="section">
+          <option value="">Nothing extra</option>
+          <option value="shopping">🛒 Shopping list</option>
+          <option value="food">🍽️ Meal plan</option>
+          <option value="birthdays">🎂 Birthdays</option>
+          <option value="sports">⚽ Sport</option>
+          <option value="stocks">📈 Stocks</option>
+          <option value="weather">🌤️ Weather</option>
+        </select>
+      </label>
       <label class="check"><input type="checkbox" name="remind" checked /> Send me a reminder</label>
       <p id="item-msg" class="msg" role="status"></p>
       <div class="row end">

@@ -67,31 +67,50 @@ Deno.serve(async (req) => {
     console.error(error);
     return Response.json({ ok: false, error: error.message }, { status: 500 });
   }
+  const { data: bdays, error: bErr } = await supabase.rpc("claim_due_birthday_reminders");
+  if (bErr) console.error("birthdays", bErr.message);
+
+  type Msg = { endpoint: string; p256dh: string; auth: string; payload: string };
+  const messages: Msg[] = [];
+  for (const r of rows ?? []) {
+    messages.push({
+      endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth,
+      payload: JSON.stringify({
+        title: r.title,
+        body: r.notes ? `${hhmm(r.remind_time)} \u00b7 ${r.notes}` : `Due at ${hhmm(r.remind_time)}`,
+        tag: `item-${r.item_id}`,
+        url: r.section ? `./#${r.section}` : "./",
+      }),
+    });
+  }
+  for (const b of bdays ?? []) {
+    const turning = b.turning ? ` (${b.turning})` : "";
+    messages.push({
+      endpoint: b.endpoint, p256dh: b.p256dh, auth: b.auth,
+      payload: JSON.stringify({
+        title: b.days_until === 0 ? `\ud83c\udf82 It's ${b.name}'s birthday today${turning}` : `\ud83c\udf81 ${b.name}'s birthday in ${b.days_until} day${b.days_until === 1 ? "" : "s"}${turning}`,
+        body: b.days_until === 0 ? "Don't forget to send your wishes." : "Time to sort a card or present.",
+        tag: `bday-${b.birthday_id}`,
+        url: "./#birthdays",
+      }),
+    });
+  }
 
   let sent = 0;
   const gone: string[] = [];
-  for (const r of rows ?? []) {
-    const payload = JSON.stringify({
-      title: r.title,
-      body: r.notes ? `${hhmm(r.remind_time)} · ${r.notes}` : `Due at ${hhmm(r.remind_time)}`,
-      tag: `item-${r.item_id}`,
-      url: "./",
-    });
+  for (const m of messages) {
     try {
-      const subscriber = appServer!.subscribe({
-        endpoint: r.endpoint,
-        keys: { p256dh: r.p256dh, auth: r.auth },
-      });
-      await subscriber.pushTextMessage(payload, {
+      const subscriber = appServer!.subscribe({ endpoint: m.endpoint, keys: { p256dh: m.p256dh, auth: m.auth } });
+      await subscriber.pushTextMessage(m.payload, {
         urgency: webpush.Urgency.High,
         ttl: 60 * 60, // drop it if the phone is offline for over an hour
       });
       sent++;
     } catch (e) {
       if (e instanceof webpush.PushMessageError && (e.isGone() || e.response.status === 404)) {
-        gone.push(r.endpoint); // that device unsubscribed or reinstalled
+        gone.push(m.endpoint); // that device unsubscribed or reinstalled
       } else {
-        console.error("push failed", r.endpoint.slice(0, 60), String(e));
+        console.error("push failed", m.endpoint.slice(0, 60), String(e));
       }
     }
   }
@@ -102,5 +121,5 @@ Deno.serve(async (req) => {
   // Once an hour, tidy old records
   if (new Date().getUTCMinutes() === 0) await supabase.rpc("prune_reminder_log");
 
-  return Response.json({ ok: true, due: rows?.length ?? 0, sent, removed: gone.length });
+  return Response.json({ ok: true, due: messages.length, sent, removed: gone.length });
 });

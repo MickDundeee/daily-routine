@@ -83,6 +83,45 @@ function demoStore() {
     async getSummary() {
       return null;
     },
+    // ---- generic tables (sections) ----
+    async list(table) {
+      return (db.tables?.[table] || []).map((r) => ({ ...r }));
+    },
+    async insert(table, row) {
+      db.tables = db.tables || {};
+      const rows = (db.tables[table] = db.tables[table] || []);
+      const full = { id: uid(), created_at: new Date().toISOString(), ...row };
+      if (table === "watchlist" && rows.some((r) => r.symbol === row.symbol)) return full;
+      rows.push(full);
+      save();
+      return full;
+    },
+    async update(table, id, patch) {
+      const rows = db.tables?.[table] || [];
+      const r = rows.find((x) => x.id === id || x.symbol === id);
+      if (r) Object.assign(r, patch);
+      save();
+    },
+    async remove(table, id) {
+      if (!db.tables?.[table]) return;
+      db.tables[table] = db.tables[table].filter((x) => x.id !== id && x.symbol !== id);
+      save();
+    },
+    async removeWhere(table, field, value) {
+      if (!db.tables?.[table]) return;
+      db.tables[table] = db.tables[table].filter((x) => x[field] !== value);
+      save();
+    },
+    async getProfile() {
+      return { location_name: "Walthamstow, London", latitude: 51.5904, longitude: -0.0208, ...(db.profile || {}) };
+    },
+    async updateProfile(patch) {
+      db.profile = { ...(db.profile || {}), ...patch };
+      save();
+    },
+    async feeds() {
+      throw new Error("Live stocks and sports need the Supabase connection.");
+    },
     async getVapidKey() {
       return null;
     },
@@ -142,6 +181,7 @@ async function supabaseStore() {
         remind_time: item.remind_time,
         days: item.days,
         remind: item.remind,
+        section: item.section || null,
       };
       if (item.id) check(await sb.from("routine_items").update(row).eq("id", item.id));
       else check(await sb.from("routine_items").insert(row));
@@ -161,6 +201,43 @@ async function supabaseStore() {
     async getSummary(day) {
       const rows = check(await sb.from("daily_summaries").select("content").eq("day", day).limit(1));
       return rows[0]?.content ?? null;
+    },
+    // ---- generic tables (sections) ----
+    async list(table) {
+      const order = { birthdays: "month", shopping_items: "created_at", meals: "day", watchlist: "created_at", sports_follows: "created_at" }[table] || "created_at";
+      return check(await sb.from(table).select("*").order(order));
+    },
+    async insert(table, row) {
+      const q = table === "watchlist"
+        ? sb.from(table).upsert(row, { onConflict: "user_id,symbol" }).select().single()
+        : sb.from(table).insert(row).select().single();
+      return check(await q);
+    },
+    async update(table, id, patch) {
+      const key = table === "watchlist" ? "symbol" : "id";
+      check(await sb.from(table).update(patch).eq(key, id));
+    },
+    async remove(table, id) {
+      const key = table === "watchlist" ? "symbol" : "id";
+      check(await sb.from(table).delete().eq(key, id));
+    },
+    async removeWhere(table, field, value) {
+      check(await sb.from(table).delete().eq(field, value));
+    },
+    async getProfile() {
+      const user = await this.getUser();
+      const rows = check(await sb.from("profiles").select("*").eq("user_id", user.id).limit(1));
+      return rows[0] || { location_name: "Walthamstow, London", latitude: 51.5904, longitude: -0.0208 };
+    },
+    async updateProfile(patch) {
+      const user = await this.getUser();
+      check(await sb.from("profiles").update(patch).eq("user_id", user.id));
+    },
+    async feeds(body) {
+      const { data, error } = await sb.functions.invoke("feeds", { body });
+      if (error) throw new Error(error.message);
+      if (data?.error) throw new Error(data.error);
+      return data;
     },
     async getVapidKey() {
       return check(await sb.rpc("get_vapid_public_key"));

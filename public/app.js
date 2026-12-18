@@ -1,4 +1,5 @@
 import { createStore, isDemo, todayKey, isoWeekday } from "./store.js";
+import { initSections, renderCards, openPanel, sectionLabel } from "./sections.js";
 
 const $ = (s) => document.querySelector(s);
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -43,7 +44,9 @@ async function showApp(user) {
   if (appShown) return;
   appShown = true;
   store.setTimezone(tz).catch(console.warn);
+  initSections({ store, toast, openItemDialog: (prefill) => openItem(null, prefill) });
   await refresh();
+  route();
   updatePushUI();
 }
 
@@ -53,6 +56,7 @@ async function refresh() {
   try {
     [items, done] = await Promise.all([store.listItems(), store.completionsFor(day)]);
     render();
+    if (!panelOpen()) renderCards();
     const summary = await store.getSummary(day);
     $("#summary-card").hidden = !summary;
     if (summary) $("#summary-text").textContent = summary;
@@ -97,6 +101,13 @@ function render() {
       <div class="time">${it.remind_time}${it.remind ? "" : ' <span title="No reminder">🔕</span>'}</div>`;
     li.querySelector(".title").textContent = it.title;
     li.querySelector(".meta").textContent = it.notes || "";
+    if (it.section) {
+      const chip = document.createElement("a");
+      chip.className = "chip-link";
+      chip.href = "#" + it.section;
+      chip.textContent = sectionLabel(it.section) + " ›";
+      li.querySelector(".body").appendChild(chip);
+    }
     li.querySelector("input").addEventListener("change", (e) => toggleDone(it.id, e.target.checked));
     list.appendChild(li);
   }
@@ -119,7 +130,7 @@ function render() {
     li.className = "item clickable";
     li.innerHTML = `<div class="time">${it.remind_time}</div><div class="body"><div class="title"></div><div class="meta"></div></div><div class="chev">›</div>`;
     li.querySelector(".title").textContent = it.title;
-    li.querySelector(".meta").textContent = daysLabel(it.days) + (it.remind ? "" : " · no reminder");
+    li.querySelector(".meta").textContent = daysLabel(it.days) + (it.remind ? "" : " · no reminder") + (it.section ? " · " + sectionLabel(it.section) : "");
     li.addEventListener("click", () => openItem(it));
     rlist.appendChild(li);
   }
@@ -210,20 +221,35 @@ function setDays(days) {
   form.querySelectorAll('input[name="day"]').forEach((c) => (c.checked = days.includes(Number(c.value))));
 }
 
-function openItem(it) {
+function openItem(it, prefill = {}) {
   editing = it || null;
+  const v = it || prefill;
   $("#item-dialog-title").textContent = it ? "Edit item" : "Add item";
-  form.elements.title.value = it?.title || "";
-  form.elements.remind_time.value = it?.remind_time || "08:00";
-  form.elements.notes.value = it?.notes || "";
+  form.elements.title.value = v.title || "";
+  form.elements.remind_time.value = v.remind_time || "08:00";
+  form.elements.notes.value = v.notes || "";
   form.elements.remind.checked = it ? it.remind : true;
-  setDays(it?.days || [1, 2, 3, 4, 5, 6, 7]);
+  form.elements.section.value = v.section || "";
+  setDays(v.days || [1, 2, 3, 4, 5, 6, 7]);
   $("#item-delete").hidden = !it;
   $("#item-msg").textContent = "";
   dlg.showModal();
   if (!it) form.elements.title.focus();
 }
 $("#add-item").addEventListener("click", () => openItem(null));
+
+// ---------------- section pages (hash routing: #shopping, #weather ...) ----------------
+const panelOpen = () => !$("#panel").hidden;
+async function route() {
+  const name = location.hash.slice(1);
+  const opened = await openPanel(name);
+  if (!opened && appShown) renderCards();
+}
+window.addEventListener("hashchange", () => appShown && route());
+$("#panel-back").addEventListener("click", () => {
+  history.replaceState(null, "", location.pathname + location.search);
+  route();
+});
 $("#item-cancel").addEventListener("click", () => dlg.close());
 $("#item-delete").addEventListener("click", async () => {
   if (!editing || !confirm(`Delete "${editing.title}"?`)) return;
@@ -245,9 +271,11 @@ form.addEventListener("submit", async (e) => {
       remind_time: form.elements.remind_time.value,
       notes: form.elements.notes.value.trim(),
       remind: form.elements.remind.checked,
+      section: form.elements.section.value || null,
       days,
     });
     dlg.close();
+    toast("Saved to your routine.");
     await refresh();
   } catch (err) {
     $("#item-msg").textContent = err.message;

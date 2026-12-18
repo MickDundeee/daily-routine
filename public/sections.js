@@ -1,0 +1,708 @@
+// Sections of the app: weather, stocks, birthdays, sports, shopping and meals.
+// Each has a small card on the Today screen and a full page ("panel").
+
+import { todayKey } from "./store.js";
+
+// ---------- tiny DOM helper (always uses textContent, never raw HTML) ----------
+export function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style") el.style.cssText = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+let ctx; // { store, toast, openItemDialog }
+export function initSections(c) {
+  ctx = c;
+}
+
+const SECTION_META = {
+  weather: { title: "Weather", icon: "🌤️" },
+  stocks: { title: "Stocks", icon: "📈" },
+  birthdays: { title: "Birthdays", icon: "🎂" },
+  sports: { title: "Sport", icon: "⚽" },
+  shopping: { title: "Shopping list", icon: "🛒" },
+  food: { title: "Meal plan", icon: "🍽️" },
+};
+export const SECTION_NAMES = Object.keys(SECTION_META);
+export const sectionLabel = (s) => (SECTION_META[s] ? `${SECTION_META[s].icon} ${SECTION_META[s].title}` : "");
+
+// ---------- generic form dialog ----------
+export function formDialog({ title, fields, saveLabel = "Save", onSave, onDelete }) {
+  const dlg = h("dialog", { class: "form-dialog" });
+  const form = h("form", { method: "dialog" });
+  const msg = h("p", { class: "msg", role: "status" });
+  form.append(h("h2", {}, title));
+  for (const f of fields) {
+    let input;
+    if (f.type === "select") {
+      input = h("select", { name: f.name }, f.options.map(([v, l]) => h("option", { value: v, selected: String(v) === String(f.value ?? "") }, l)));
+    } else if (f.type === "textarea") {
+      input = h("textarea", { name: f.name, rows: 3, placeholder: f.placeholder || "" });
+      input.value = f.value ?? "";
+    } else {
+      input = h("input", { name: f.name, type: f.type || "text", required: f.required, placeholder: f.placeholder || "", min: f.min, max: f.max });
+      input.value = f.value ?? "";
+    }
+    form.append(h("label", {}, f.label, input));
+  }
+  form.append(msg);
+  const del = onDelete ? h("button", { type: "button", class: "danger" }, "Delete") : null;
+  form.append(
+    h("div", { class: "row end" }, del, h("span", { class: "grow" }),
+      h("button", { type: "button", onclick: () => dlg.close() }, "Cancel"),
+      h("button", { type: "submit", class: "primary" }, saveLabel))
+  );
+  dlg.append(form);
+  document.body.append(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(form).entries());
+    try {
+      msg.textContent = "Saving…";
+      await onSave(values);
+      dlg.close();
+    } catch (err) {
+      msg.textContent = err.message;
+    }
+  });
+  del?.addEventListener("click", async () => {
+    if (!confirm("Delete this?")) return;
+    try {
+      await onDelete();
+      dlg.close();
+    } catch (err) {
+      msg.textContent = err.message;
+    }
+  });
+  dlg.showModal();
+  return dlg;
+}
+
+// =====================================================================
+// WEATHER (Open-Meteo, free, no key)
+// =====================================================================
+const WX = {
+  0: ["☀️", "Clear"], 1: ["🌤️", "Mostly clear"], 2: ["⛅", "Partly cloudy"], 3: ["☁️", "Cloudy"],
+  45: ["🌫️", "Fog"], 48: ["🌫️", "Freezing fog"],
+  51: ["🌦️", "Light drizzle"], 53: ["🌦️", "Drizzle"], 55: ["🌧️", "Heavy drizzle"],
+  56: ["🌧️", "Freezing drizzle"], 57: ["🌧️", "Freezing drizzle"],
+  61: ["🌦️", "Light rain"], 63: ["🌧️", "Rain"], 65: ["🌧️", "Heavy rain"],
+  66: ["🌧️", "Freezing rain"], 67: ["🌧️", "Freezing rain"],
+  71: ["🌨️", "Light snow"], 73: ["🌨️", "Snow"], 75: ["❄️", "Heavy snow"], 77: ["🌨️", "Snow grains"],
+  80: ["🌦️", "Showers"], 81: ["🌧️", "Heavy showers"], 82: ["⛈️", "Violent showers"],
+  85: ["🌨️", "Snow showers"], 86: ["🌨️", "Heavy snow showers"],
+  95: ["⛈️", "Thunderstorm"], 96: ["⛈️", "Thunderstorm, hail"], 99: ["⛈️", "Thunderstorm, hail"],
+};
+const wx = (code) => WX[code] || ["🌡️", "—"];
+
+let weatherCache = null;
+async function getWeather(force = false) {
+  if (!force && weatherCache && Date.now() - weatherCache.at < 15 * 60_000) return weatherCache;
+  const p = await ctx.store.getProfile();
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}` +
+    `&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation,relative_humidity_2m` +
+    `&hourly=temperature_2m,precipitation_probability,weather_code` +
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset` +
+    `&timezone=auto&forecast_days=7&wind_speed_unit=mph`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("Weather service unavailable");
+  weatherCache = { at: Date.now(), place: p.location_name, data: await r.json() };
+  return weatherCache;
+}
+
+async function weatherCard(el) {
+  el.replaceChildren(h("div", { class: "muted small" }, "Loading weather…"));
+  try {
+    const { place, data } = await getWeather();
+    const c = data.current, d = data.daily;
+    const [icon, text] = wx(c.weather_code);
+    el.replaceChildren(
+      h("div", { class: "wx-row" },
+        h("div", { class: "wx-icon" }, icon),
+        h("div", { class: "grow" },
+          h("div", { class: "wx-temp" }, `${Math.round(c.temperature_2m)}°`, h("span", { class: "muted small" }, ` ${text}`)),
+          h("div", { class: "muted small" }, `${place} · H ${Math.round(d.temperature_2m_max[0])}° L ${Math.round(d.temperature_2m_min[0])}° · Rain ${d.precipitation_probability_max[0] ?? 0}%`)
+        ),
+        h("div", { class: "chev" }, "›"))
+    );
+  } catch (e) {
+    el.replaceChildren(h("div", { class: "muted small" }, "Weather unavailable right now."));
+  }
+}
+
+async function weatherPanel(body) {
+  body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  const { place, data } = await getWeather(true);
+  const c = data.current, d = data.daily, hr = data.hourly;
+  const [icon, text] = wx(c.weather_code);
+  const nowIdx = Math.max(0, hr.time.findIndex((t) => new Date(t) >= new Date(Date.now() - 3600_000)));
+  const hours = hr.time.slice(nowIdx, nowIdx + 12).map((t, i) => {
+    const k = nowIdx + i;
+    return h("div", { class: "hour" },
+      h("div", { class: "muted small" }, t.slice(11, 16)),
+      h("div", { class: "big" }, wx(hr.weather_code[k])[0]),
+      h("div", {}, `${Math.round(hr.temperature_2m[k])}°`),
+      h("div", { class: "muted small" }, `${hr.precipitation_probability[k] ?? 0}%`));
+  });
+  const days = d.time.map((t, i) =>
+    h("li", { class: "item" },
+      h("div", { class: "day-name" }, i === 0 ? "Today" : new Date(t).toLocaleDateString("en-GB", { weekday: "short", day: "numeric" })),
+      h("div", { class: "big" }, wx(d.weather_code[i])[0]),
+      h("div", { class: "grow muted small" }, wx(d.weather_code[i])[1], ` · rain ${d.precipitation_probability_max[i] ?? 0}%`),
+      h("div", {}, `${Math.round(d.temperature_2m_max[i])}° `, h("span", { class: "muted" }, `${Math.round(d.temperature_2m_min[i])}°`))));
+  body.replaceChildren(
+    h("div", { class: "card wx-hero" },
+      h("div", { class: "muted" }, place),
+      h("div", { class: "wx-big" }, icon, ` ${Math.round(c.temperature_2m)}°`),
+      h("div", {}, text),
+      h("div", { class: "muted small" },
+        `Feels like ${Math.round(c.apparent_temperature)}° · Wind ${Math.round(c.wind_speed_10m)} mph · Humidity ${c.relative_humidity_2m}%`),
+      h("div", { class: "muted small" }, `Sunrise ${d.sunrise[0].slice(11)} · Sunset ${d.sunset[0].slice(11)}`)),
+    h("h3", {}, "Next 12 hours"),
+    h("div", { class: "hours" }, hours),
+    h("h3", {}, "7 days"),
+    h("ul", { class: "list" }, days),
+    h("button", { class: "wide", onclick: () => changeLocation(body) }, "📍 Change location"),
+    h("p", { class: "muted small center" }, "Weather data by Open-Meteo.com")
+  );
+}
+
+function changeLocation(body) {
+  const dlg = h("dialog", { class: "form-dialog" });
+  const input = h("input", { placeholder: "Town or postcode area, e.g. Walthamstow" });
+  const results = h("ul", { class: "list" });
+  const search = async () => {
+    const q = input.value.trim();
+    if (!q) return;
+    results.replaceChildren(h("li", { class: "muted" }, "Searching…"));
+    const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=en`);
+    const j = await r.json();
+    results.replaceChildren(
+      ...(j.results || []).map((p) =>
+        h("li", {
+          class: "item clickable",
+          onclick: async () => {
+            const name = [p.name, p.admin2 || p.admin1].filter(Boolean).join(", ");
+            await ctx.store.updateProfile({ location_name: name, latitude: p.latitude, longitude: p.longitude });
+            weatherCache = null;
+            dlg.close();
+            weatherPanel(body);
+          },
+        }, h("div", { class: "grow" }, p.name, h("div", { class: "muted small" }, [p.admin2, p.admin1, p.country].filter(Boolean).join(", "))))),
+      ...(j.results?.length ? [] : [h("li", { class: "muted" }, "No places found.")])
+    );
+  };
+  input.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), search()));
+  dlg.append(h("h2", {}, "Weather location"), input,
+    h("div", { class: "row end" }, h("button", { onclick: () => dlg.close() }, "Cancel"), h("button", { class: "primary", onclick: search }, "Search")),
+    results);
+  document.body.append(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.showModal();
+  input.focus();
+}
+
+// =====================================================================
+// STOCKS (prices via our "feeds" function)
+// =====================================================================
+const money = (v, cur) => {
+  if (v == null || isNaN(v)) return "—";
+  if (cur === "GBp") return `${v.toFixed(2)}p`;
+  try {
+    return new Intl.NumberFormat("en-GB", { style: "currency", currency: cur || "USD" }).format(v);
+  } catch {
+    return v.toFixed(2);
+  }
+};
+const pct = (v) => (v == null || isNaN(v) ? "" : `${v >= 0 ? "▲" : "▼"} ${Math.abs(v).toFixed(2)}%`);
+
+function sparkline(values) {
+  if (!values?.length) return h("span");
+  const w = 70, hgt = 24, min = Math.min(...values), max = Math.max(...values);
+  const pts = values.map((v, i) => `${(i / (values.length - 1 || 1)) * w},${hgt - ((v - min) / (max - min || 1)) * hgt}`).join(" ");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
+  svg.setAttribute("class", "spark " + (values.at(-1) >= values[0] ? "up" : "down"));
+  const pl = document.createElementNS(ns, "polyline");
+  pl.setAttribute("points", pts);
+  svg.append(pl);
+  return svg;
+}
+
+async function loadQuotes() {
+  const list = await ctx.store.list("watchlist");
+  if (!list.length) return { list, quotes: [] };
+  const quotes = await ctx.store.feeds({ type: "quotes", symbols: list.map((x) => x.symbol) });
+  return { list, quotes };
+}
+
+async function stocksCard(el) {
+  try {
+    const { list, quotes } = await loadQuotes();
+    if (!list.length) return el.replaceChildren(h("div", { class: "muted small" }, "Add stocks to watch"));
+    el.replaceChildren(...quotes.slice(0, 5).map((q) =>
+      h("div", { class: "mini-row" }, h("b", {}, q.symbol), h("span", { class: "grow" }),
+        q.error ? h("span", { class: "muted small" }, "n/a") : h("span", { class: q.changePct >= 0 ? "up" : "down" }, pct(q.changePct)))));
+  } catch (e) {
+    el.replaceChildren(h("div", { class: "muted small" }, e.message));
+  }
+}
+
+async function stocksPanel(body) {
+  body.replaceChildren(h("p", { class: "muted" }, "Loading prices…"));
+  const searchBox = h("input", { placeholder: "Add a stock: name or ticker, e.g. Tesla or TSLA" });
+  const results = h("ul", { class: "list" });
+  const doSearch = async () => {
+    const q = searchBox.value.trim();
+    if (!q) return;
+    results.replaceChildren(h("li", { class: "muted" }, "Searching…"));
+    try {
+      const found = await ctx.store.feeds({ type: "search", q });
+      results.replaceChildren(...found.map((f) =>
+        h("li", { class: "item clickable", onclick: async () => {
+          await ctx.store.insert("watchlist", { symbol: f.symbol, name: f.name });
+          stocksPanel(body);
+        } }, h("b", {}, f.symbol), h("div", { class: "grow" }, f.name, h("div", { class: "muted small" }, f.exchange)), h("span", { class: "add" }, "+"))),
+        ...(found.length ? [] : [h("li", { class: "muted" }, "Nothing found.")]));
+    } catch (e) {
+      results.replaceChildren(h("li", { class: "msg" }, e.message));
+    }
+  };
+  searchBox.addEventListener("keydown", (e) => e.key === "Enter" && doSearch());
+
+  let rows = [];
+  try {
+    const { list, quotes } = await loadQuotes();
+    rows = list.map((w) => {
+      const q = quotes.find((x) => x.symbol === w.symbol) || { symbol: w.symbol, error: "no data" };
+      return h("li", { class: "item stock" },
+        h("div", { class: "grow" }, h("b", {}, w.symbol), h("div", { class: "muted small ellipsis" }, q.name || w.name || "")),
+        q.error ? h("span", { class: "muted small" }, "No price") : sparkline(q.closes),
+        h("div", { class: "right" },
+          h("div", {}, q.error ? "" : money(q.price, q.currency)),
+          h("div", { class: "small " + (q.changePct >= 0 ? "up" : "down") }, q.error ? "" : pct(q.changePct))),
+        h("button", { class: "icon-btn", title: "Remove", onclick: async () => {
+          if (!confirm(`Stop watching ${w.symbol}?`)) return;
+          await ctx.store.remove("watchlist", w.symbol);
+          stocksPanel(body);
+        } }, "✕"));
+    });
+  } catch (e) {
+    rows = [h("li", { class: "msg" }, e.message)];
+  }
+  body.replaceChildren(
+    h("ul", { class: "list" }, rows.length ? rows : [h("li", { class: "muted" }, "No stocks yet.")]),
+    h("p", { class: "muted small" }, "Change is since the previous day's close. Prices may be delayed by about 15 minutes. Chart: last month."),
+    h("h3", {}, "Add a stock"),
+    h("div", { class: "row" }, searchBox, h("button", { class: "primary", onclick: doSearch }, "Search")),
+    results,
+    h("p", { class: "muted small center" }, "Prices from Yahoo Finance. Not financial advice.")
+  );
+}
+
+// =====================================================================
+// BIRTHDAYS
+// =====================================================================
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function nextBirthday(b) {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let d = new Date(today.getFullYear(), b.month - 1, b.day);
+  if (d < today) d = new Date(today.getFullYear() + 1, b.month - 1, b.day);
+  const days = Math.round((d - today) / 86400000);
+  const turning = b.year ? d.getFullYear() - b.year : null;
+  return { date: d, days, turning };
+}
+const daysText = (n) => (n === 0 ? "Today! 🎉" : n === 1 ? "Tomorrow" : `In ${n} days`);
+
+async function birthdaysCard(el) {
+  const list = await ctx.store.list("birthdays");
+  if (!list.length) return el.replaceChildren(h("div", { class: "muted small" }, "Add birthdays"));
+  const next = list.map((b) => ({ b, n: nextBirthday(b) })).sort((a, b) => a.n.days - b.n.days).slice(0, 2);
+  el.replaceChildren(...next.map(({ b, n }) =>
+    h("div", { class: "mini-row" }, h("span", { class: "grow ellipsis" }, b.name), h("span", { class: "muted small" }, daysText(n.days)))));
+}
+
+function birthdayForm(b, body) {
+  formDialog({
+    title: b ? "Edit birthday" : "Add birthday",
+    fields: [
+      { name: "name", label: "Name", required: true, value: b?.name },
+      { name: "day", label: "Day", type: "number", min: 1, max: 31, required: true, value: b?.day },
+      { name: "month", label: "Month", type: "select", options: MONTHS.map((m, i) => [i + 1, m]), value: b?.month ?? new Date().getMonth() + 1 },
+      { name: "year", label: "Year born (optional, to show their age)", type: "number", min: 1900, max: 2100, value: b?.year },
+      { name: "remind_days_before", label: "Remind me in advance", type: "select",
+        options: [[0, "Only on the day"], [1, "1 day before, and on the day"], [3, "3 days before, and on the day"], [7, "1 week before, and on the day"], [14, "2 weeks before, and on the day"]],
+        value: b?.remind_days_before ?? 7 },
+      { name: "remind_time", label: "Reminder time", type: "time", value: (b?.remind_time || "09:00").slice(0, 5) },
+      { name: "notes", label: "Notes (gift ideas etc.)", value: b?.notes },
+    ],
+    onSave: async (v) => {
+      const row = {
+        name: v.name.trim(), day: Number(v.day), month: Number(v.month), year: v.year ? Number(v.year) : null,
+        remind_days_before: Number(v.remind_days_before), remind_time: v.remind_time || "09:00", notes: v.notes || null,
+      };
+      if (row.day > new Date(2024, row.month, 0).getDate()) throw new Error("That day doesn't exist in that month.");
+      if (b) await ctx.store.update("birthdays", b.id, row);
+      else await ctx.store.insert("birthdays", row);
+      birthdaysPanel(body);
+    },
+    onDelete: b ? async () => { await ctx.store.remove("birthdays", b.id); birthdaysPanel(body); } : null,
+  });
+}
+
+async function birthdaysPanel(body) {
+  const list = (await ctx.store.list("birthdays"))
+    .map((b) => ({ b, n: nextBirthday(b) }))
+    .sort((a, b) => a.n.days - b.n.days);
+  body.replaceChildren(
+    h("button", { class: "primary wide", onclick: () => birthdayForm(null, body) }, "+ Add birthday"),
+    h("ul", { class: "list" }, list.length ? list.map(({ b, n }) =>
+      h("li", { class: "item clickable" + (n.days === 0 ? " today" : ""), onclick: () => birthdayForm(b, body) },
+        h("div", { class: "date-badge" }, h("div", { class: "small" }, MONTHS[b.month - 1].slice(0, 3)), h("b", {}, b.day)),
+        h("div", { class: "grow" }, h("div", { class: "title" }, b.name),
+          h("div", { class: "meta" }, [n.turning ? `Turns ${n.turning}` : null, b.notes].filter(Boolean).join(" · "))),
+        h("div", { class: "muted small right" }, daysText(n.days)))) : [h("li", { class: "empty" }, "No birthdays yet.")]),
+    h("p", { class: "muted small" }, "You'll get a reminder on each phone or computer where reminders are turned on.")
+  );
+}
+
+// =====================================================================
+// SPORT (ESPN for fixtures/results, BBC Sport for headlines)
+// =====================================================================
+export const SPORT_FEEDS = [
+  ["Cricket: England", "https://feeds.bbci.co.uk/sport/cricket/teams/england/rss.xml"],
+  ["Cricket: all", "https://feeds.bbci.co.uk/sport/cricket/rss.xml"],
+  ["Squash", "https://feeds.bbci.co.uk/sport/squash/rss.xml"],
+  ["Football: all", "https://feeds.bbci.co.uk/sport/football/rss.xml"],
+  ["Tennis", "https://feeds.bbci.co.uk/sport/tennis/rss.xml"],
+  ["Formula 1", "https://feeds.bbci.co.uk/sport/formula1/rss.xml"],
+  ["Rugby Union", "https://feeds.bbci.co.uk/sport/rugby-union/rss.xml"],
+  ["Golf", "https://feeds.bbci.co.uk/sport/golf/rss.xml"],
+  ["Boxing", "https://feeds.bbci.co.uk/sport/boxing/rss.xml"],
+  ["Athletics", "https://feeds.bbci.co.uk/sport/athletics/rss.xml"],
+];
+const FOOTBALL_LEAGUES = [
+  ["soccer/eng.1", "Premier League"], ["soccer/eng.2", "Championship"], ["soccer/eng.3", "League One"],
+  ["soccer/eng.4", "League Two"], ["soccer/sco.1", "Scottish Premiership"],
+];
+
+const fmtWhen = (iso) =>
+  new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function matchLine(e, teamId) {
+  const [a, b] = e.teams;
+  const vs = e.teams.map((t) => t.short || t.name).join(" v ");
+  if (e.completed) {
+    const score = e.teams.map((t) => `${t.short || t.name} ${t.score ?? ""}`).join(" – ");
+    return h("div", { class: "match" }, h("span", { class: "res res-" + (e.result || "D") }, e.result || "–"),
+      h("div", { class: "grow" }, score, h("div", { class: "muted small" }, `${new Date(e.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ${e.competition}`)));
+  }
+  return h("div", { class: "match" }, h("span", { class: "res res-next" }, e.state === "in" ? "LIVE" : "▸"),
+    h("div", { class: "grow" }, vs, h("div", { class: "muted small" }, `${e.state === "in" ? e.detail : fmtWhen(e.date)} · ${e.competition}`)));
+}
+
+async function sportsCard(el) {
+  const follows = await ctx.store.list("sports_follows");
+  const team = follows.find((f) => f.league !== "rss");
+  if (!team) return el.replaceChildren(h("div", { class: "muted small" }, follows.length ? `${follows.length} feeds` : "Pick teams and sports"));
+  try {
+    const t = await ctx.store.feeds({ type: "team", league: team.league, id: team.team_id });
+    const last = t.recent[0], next = t.upcoming[0];
+    el.replaceChildren(
+      last ? h("div", { class: "mini-row" }, h("span", { class: "res res-" + (last.result || "D") }, last.result || "–"),
+        h("span", { class: "grow ellipsis small" }, last.teams.map((x) => `${x.short} ${x.score}`).join(" – "))) : "",
+      next ? h("div", { class: "muted small ellipsis" }, `Next: ${next.teams.map((x) => x.short).join(" v ")}, ${fmtWhen(next.date)}`) : "");
+  } catch (e) {
+    el.replaceChildren(h("div", { class: "muted small" }, e.message));
+  }
+}
+
+async function sportsPanel(body) {
+  body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  const follows = await ctx.store.list("sports_follows");
+  const blocks = await Promise.all(follows.map(async (f) => {
+    const remove = h("button", { class: "icon-btn", title: "Remove", onclick: async () => {
+      if (!confirm(`Stop following ${f.team_name}?`)) return;
+      await ctx.store.remove("sports_follows", f.id);
+      sportsPanel(body);
+    } }, "✕");
+    const head = h("div", { class: "row" }, h("h3", { class: "grow" }, f.team_name), remove);
+    try {
+      if (f.league === "rss") {
+        const items = await ctx.store.feeds({ type: "rss", url: f.team_id });
+        return h("div", { class: "card" }, head, h("ul", { class: "news" }, items.slice(0, 5).map((it) =>
+          h("li", {}, h("a", { href: it.link, target: "_blank", rel: "noopener" }, it.title),
+            h("div", { class: "muted small" }, it.date ? new Date(it.date).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "")))));
+      }
+      const t = await ctx.store.feeds({ type: "team", league: f.league, id: f.team_id });
+      return h("div", { class: "card" }, head,
+        h("div", { class: "muted small" }, "Next"), ...t.upcoming.slice(0, 3).map((e) => matchLine(e, f.team_id)),
+        h("div", { class: "muted small", style: "margin-top:.6rem" }, "Recent"), ...t.recent.slice(0, 5).map((e) => matchLine(e, f.team_id)));
+    } catch (e) {
+      return h("div", { class: "card" }, head, h("p", { class: "msg" }, e.message));
+    }
+  }));
+  body.replaceChildren(
+    ...(blocks.length ? blocks : [h("p", { class: "empty" }, "You're not following anything yet.")]),
+    h("div", { class: "row" },
+      h("button", { onclick: () => addTeam(body) }, "+ Football team"),
+      h("button", { onclick: () => addFeed(body) }, "+ Sport news")),
+    h("p", { class: "muted small center" }, "Fixtures from ESPN, headlines from BBC Sport.")
+  );
+}
+
+async function addTeam(body) {
+  formDialog({
+    title: "Follow a football team",
+    fields: [{ name: "league", label: "League", type: "select", options: FOOTBALL_LEAGUES, value: "soccer/eng.1" }],
+    saveLabel: "Next",
+    onSave: async (v) => {
+      const teams = await ctx.store.feeds({ type: "teams", league: v.league });
+      const leagueName = FOOTBALL_LEAGUES.find((l) => l[0] === v.league)[1];
+      setTimeout(() => formDialog({
+        title: leagueName,
+        fields: [{ name: "team", label: "Team", type: "select", options: teams.map((t) => [t.id, t.name]) }],
+        saveLabel: "Follow",
+        onSave: async (w) => {
+          const t = teams.find((x) => x.id === w.team);
+          await ctx.store.insert("sports_follows", { league: v.league, league_name: leagueName, team_id: t.id, team_name: t.name });
+          sportsPanel(body);
+        },
+      }), 0);
+    },
+  });
+}
+
+function addFeed(body) {
+  formDialog({
+    title: "Add sport news",
+    fields: [{ name: "feed", label: "Sport", type: "select", options: SPORT_FEEDS.map(([l, u]) => [u, l]) }],
+    saveLabel: "Add",
+    onSave: async (v) => {
+      const label = SPORT_FEEDS.find((f) => f[1] === v.feed)[0];
+      await ctx.store.insert("sports_follows", { league: "rss", league_name: "BBC Sport", team_id: v.feed, team_name: label });
+      sportsPanel(body);
+    },
+  });
+}
+
+// =====================================================================
+// SHOPPING LIST
+// =====================================================================
+const CATEGORIES = ["Fruit & veg", "Meat & fish", "Dairy & eggs", "Bakery", "Cupboard", "Frozen", "Drinks", "Household", "Toiletries", "Other"];
+
+async function shoppingCard(el) {
+  const items = await ctx.store.list("shopping_items");
+  const left = items.filter((i) => !i.done);
+  el.replaceChildren(h("div", { class: "mini-big" }, left.length), h("div", { class: "muted small" }, left.length === 1 ? "item to buy" : "items to buy"));
+}
+
+async function shoppingPanel(body) {
+  const items = await ctx.store.list("shopping_items");
+  const name = h("input", { placeholder: "Add an item, e.g. Milk" });
+  const qty = h("input", { placeholder: "Qty", class: "qty" });
+  const cat = h("select", {}, CATEGORIES.map((c) => h("option", { value: c }, c)));
+  const add = async () => {
+    if (!name.value.trim()) return;
+    await ctx.store.insert("shopping_items", { name: name.value.trim(), quantity: qty.value.trim() || null, category: cat.value });
+    shoppingPanel(body).then(() => body.querySelector("input")?.focus());
+  };
+  name.addEventListener("keydown", (e) => e.key === "Enter" && add());
+
+  const groups = {};
+  for (const it of items.filter((i) => !i.done)) (groups[it.category] ||= []).push(it);
+  const done = items.filter((i) => i.done);
+  const row = (it) => {
+    const cb = h("input", { type: "checkbox", checked: it.done, "aria-label": "Got it" });
+    cb.addEventListener("change", async () => {
+      await ctx.store.update("shopping_items", it.id, { done: cb.checked });
+      shoppingPanel(body);
+    });
+    return h("li", { class: "item" + (it.done ? " done" : "") },
+      h("label", { class: "tick" }, cb, h("span", { class: "box" })),
+      h("div", { class: "grow title" }, it.name, it.quantity ? h("span", { class: "muted small" }, ` × ${it.quantity}`) : ""),
+      h("button", { class: "icon-btn", title: "Remove", onclick: async () => { await ctx.store.remove("shopping_items", it.id); shoppingPanel(body); } }, "✕"));
+  };
+  body.replaceChildren(
+    h("div", { class: "card add-row" }, name, h("div", { class: "row" }, qty, cat, h("button", { class: "primary", onclick: add }, "Add"))),
+    ...CATEGORIES.filter((c) => groups[c]).map((c) => [h("h3", {}, c), h("ul", { class: "list" }, groups[c].map(row))]).flat(),
+    items.length === 0 ? h("p", { class: "empty" }, "Your list is empty.") : "",
+    done.length ? h("h3", {}, `In the basket (${done.length})`) : "",
+    done.length ? h("ul", { class: "list" }, done.map(row)) : "",
+    done.length ? h("button", { class: "wide", onclick: async () => {
+      for (const d of done) await ctx.store.remove("shopping_items", d.id);
+      shoppingPanel(body);
+    } }, "Clear ticked items") : "",
+    h("div", { class: "row" },
+      h("button", { onclick: () => { location.hash = "#food"; } }, "🍽️ Meal plan"),
+      h("button", { onclick: () => ctx.openItemDialog({ title: "Do the food shop", section: "shopping", remind_time: "10:00", days: [6] }) }, "⏰ Shopping reminder"))
+  );
+}
+
+// =====================================================================
+// MEAL PLAN (with suggested meals)
+// =====================================================================
+const SUGGESTIONS = [
+  ["Spaghetti bolognese", "Beef mince, Onion, Garlic, Chopped tomatoes, Spaghetti, Parmesan"],
+  ["Chicken stir fry", "Chicken breast, Peppers, Spring onions, Noodles, Soy sauce, Ginger"],
+  ["Fish and chips (oven)", "White fish fillets, Potatoes, Peas, Lemon"],
+  ["Chilli con carne", "Beef mince, Kidney beans, Chopped tomatoes, Onion, Rice, Chilli powder"],
+  ["Roast chicken", "Whole chicken, Potatoes, Carrots, Broccoli, Gravy granules"],
+  ["Salmon, new potatoes & greens", "Salmon fillets, New potatoes, Green beans, Lemon"],
+  ["Vegetable curry", "Chickpeas, Sweet potato, Spinach, Coconut milk, Curry paste, Rice"],
+  ["Shepherd's pie", "Lamb mince, Onion, Carrots, Peas, Potatoes, Butter"],
+  ["Chicken fajitas", "Chicken breast, Peppers, Onion, Tortilla wraps, Fajita seasoning, Sour cream"],
+  ["Sausage & mash", "Sausages, Potatoes, Onion, Peas, Gravy granules"],
+  ["Pesto pasta with chicken", "Chicken breast, Pasta, Green pesto, Cherry tomatoes, Spinach"],
+  ["Jacket potatoes", "Baking potatoes, Baked beans, Cheddar, Salad leaves"],
+  ["Thai green curry", "Chicken thighs, Green curry paste, Coconut milk, Green beans, Rice"],
+  ["Homemade burgers", "Beef mince, Burger buns, Lettuce, Tomatoes, Cheese slices, Potatoes"],
+  ["Mushroom risotto", "Arborio rice, Mushrooms, Onion, Vegetable stock, Parmesan"],
+  ["Prawn linguine", "Prawns, Linguine, Garlic, Chilli, Cherry tomatoes, Lemon"],
+  ["Beef stew", "Stewing beef, Carrots, Onion, Potatoes, Beef stock"],
+  ["Lentil soup & bread", "Red lentils, Carrots, Onion, Vegetable stock, Crusty bread"],
+  ["Toad in the hole", "Sausages, Eggs, Plain flour, Milk, Peas, Gravy granules"],
+  ["Halloumi & veg traybake", "Halloumi, Courgette, Peppers, Red onion, Couscous"],
+];
+const SLOTS = [["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"]];
+function weekDays(offset = 0) {
+  const now = new Date();
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + offset * 7);
+  return [...Array(7)].map((_, i) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i));
+}
+let weekOffset = 0;
+
+async function foodCard(el) {
+  const today = todayKey();
+  const meals = (await ctx.store.list("meals")).filter((m) => m.day === today);
+  const dinner = meals.find((m) => m.slot === "dinner");
+  el.replaceChildren(h("div", { class: "muted small" }, "Tonight"), h("div", { class: "ellipsis" }, dinner ? dinner.name : "Not planned"));
+}
+
+function mealForm(day, slot, meal, body) {
+  formDialog({
+    title: `${SLOTS.find((s) => s[0] === slot)?.[1] || "Meal"}, ${day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}`,
+    fields: [
+      { name: "suggestion", label: "Pick a suggestion", type: "select", options: [["", "— or type your own below —"], ...SUGGESTIONS.map(([n]) => [n, n])] },
+      { name: "name", label: "Meal", value: meal?.name, placeholder: "e.g. Spaghetti bolognese" },
+      { name: "ingredients", label: "Ingredients (comma separated, for the shopping list)", type: "textarea", value: meal?.ingredients },
+    ],
+    onSave: async (v) => {
+      const sug = SUGGESTIONS.find((s) => s[0] === v.suggestion);
+      const name = (v.name || "").trim() || sug?.[0];
+      if (!name) throw new Error("Pick a suggestion or type a meal.");
+      const ingredients = (v.ingredients || "").trim() || (sug && (!v.name || v.name === sug[0]) ? sug[1] : null);
+      const row = { day: todayKey(day), slot, name, ingredients };
+      if (meal) await ctx.store.update("meals", meal.id, row);
+      else await ctx.store.insert("meals", row);
+      foodPanel(body);
+    },
+    onDelete: meal ? async () => { await ctx.store.remove("meals", meal.id); foodPanel(body); } : null,
+  });
+}
+
+async function foodPanel(body) {
+  const days = weekDays(weekOffset);
+  const keys = days.map((d) => todayKey(d));
+  const meals = (await ctx.store.list("meals")).filter((m) => keys.includes(m.day));
+  const today = todayKey();
+  const dayBlocks = days.map((d, i) => {
+    const k = keys[i];
+    return h("div", { class: "card day-card" + (k === today ? " today" : "") },
+      h("div", { class: "day-title" }, d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })),
+      ...SLOTS.map(([slot, label]) => {
+        const m = meals.find((x) => x.day === k && x.slot === slot);
+        return h("div", { class: "meal-row clickable", onclick: () => mealForm(d, slot, m, body) },
+          h("span", { class: "muted small slot" }, label),
+          h("span", { class: "grow " + (m ? "" : "muted") }, m ? m.name : "+ add"));
+      }));
+  });
+  const suggestWeek = async () => {
+    const used = new Set(meals.map((m) => m.name));
+    const pool = SUGGESTIONS.filter((s) => !used.has(s[0])).sort(() => Math.random() - 0.5);
+    let n = 0;
+    for (let i = 0; i < 7; i++) {
+      if (keys[i] < today) continue; // don't plan days that have passed
+      if (meals.some((m) => m.day === keys[i] && m.slot === "dinner")) continue;
+      const s = pool[n++ % pool.length];
+      await ctx.store.insert("meals", { day: keys[i], slot: "dinner", name: s[0], ingredients: s[1] });
+    }
+    ctx.toast(n ? `Suggested ${n} dinners. Tap one to change it.` : "Every dinner this week is already planned.");
+    foodPanel(body);
+  };
+  const toShopping = async () => {
+    const have = new Set((await ctx.store.list("shopping_items")).filter((i) => !i.done).map((i) => i.name.toLowerCase()));
+    const counts = {};
+    for (const m of meals.filter((x) => x.day >= today)) for (const ing of (m.ingredients || "").split(",").map((s) => s.trim()).filter(Boolean)) counts[ing] = (counts[ing] || 0) + 1;
+    let added = 0;
+    for (const [ing, c] of Object.entries(counts)) {
+      if (have.has(ing.toLowerCase())) continue;
+      await ctx.store.insert("shopping_items", { name: ing, quantity: c > 1 ? `for ${c} meals` : null, category: "Other" });
+      added++;
+    }
+    ctx.toast(added ? `Added ${added} ingredients to your shopping list.` : "Nothing new to add.");
+  };
+  body.replaceChildren(
+    h("div", { class: "row week-nav" },
+      h("button", { onclick: () => { weekOffset--; foodPanel(body); } }, "‹ Prev"),
+      h("b", { class: "grow center" }, weekOffset === 0 ? "This week" : weekOffset === 1 ? "Next week" : `Week of ${days[0].toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`),
+      h("button", { onclick: () => { weekOffset++; foodPanel(body); } }, "Next ›")),
+    h("div", { class: "row" },
+      h("button", { class: "primary", onclick: suggestWeek }, "✨ Suggest dinners"),
+      h("button", { onclick: toShopping }, "🛒 Add ingredients to list")),
+    ...dayBlocks,
+    h("button", { class: "wide", onclick: () => ctx.openItemDialog({ title: "Plan next week's meals", section: "food", remind_time: "18:00", days: [7] }) }, "⏰ Weekly meal-planning reminder")
+  );
+}
+
+// =====================================================================
+// Cards on the Today screen + panel routing
+// =====================================================================
+const CARD_RENDER = { stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
+const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel };
+
+export function renderCards() {
+  weatherCard(document.getElementById("weather-card"));
+  const grid = document.getElementById("section-cards");
+  grid.replaceChildren();
+  for (const name of ["shopping", "food", "birthdays", "sports", "stocks"]) {
+    const body = h("div", { class: "card-body" }, h("div", { class: "muted small" }, "…"));
+    grid.append(h("a", { class: "card section-card", href: "#" + name },
+      h("div", { class: "card-head" }, SECTION_META[name].icon, " ", SECTION_META[name].title), body));
+    CARD_RENDER[name](body).catch?.((e) => body.replaceChildren(h("div", { class: "muted small" }, e.message)));
+  }
+}
+
+export async function openPanel(name) {
+  const panel = document.getElementById("panel");
+  if (!PANELS[name]) {
+    panel.hidden = true;
+    document.body.classList.remove("panel-open");
+    return false;
+  }
+  document.getElementById("panel-title").textContent = `${SECTION_META[name].icon} ${SECTION_META[name].title}`;
+  const body = document.getElementById("panel-body");
+  panel.hidden = false;
+  document.body.classList.add("panel-open");
+  window.scrollTo(0, 0);
+  try {
+    await PANELS[name](body);
+  } catch (e) {
+    body.replaceChildren(h("p", { class: "msg" }, e.message));
+  }
+  return true;
+}
