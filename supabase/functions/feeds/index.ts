@@ -4,6 +4,8 @@
 //   { type: "team", league: "soccer/eng.1", id: "367" } -> last result + next fixtures (ESPN)
 //   { type: "teams", league: "soccer/eng.1" }   -> teams in a league (ESPN)
 //   { type: "rss", url: "https://feeds.bbci.co.uk/..." } -> latest headlines (BBC Sport only)
+//   { type: "gigs", artists: ["Coldplay"] } -> London music events for the next 12 months (Ticketmaster;
+//        needs the TICKETMASTER_KEY secret): big venues plus any followed artists
 // Deploy with "Verify JWT" OFF. It only reads public data and holds no personal data.
 
 const CORS = {
@@ -240,6 +242,100 @@ async function cricket(team: string) {
   return out.sort((a: any, b: any) => rank(a) - rank(b) || a.date.localeCompare(b.date));
 }
 
+// ---------- music: London gigs (Ticketmaster Discovery API, free key) ----------
+const TM = "https://app.ticketmaster.com/discovery/v2/";
+// The bigger London venues, looked up by name once a day
+const BIG_VENUES = ["The O2", "OVO Arena Wembley", "Wembley Stadium", "Tottenham Hotspur Stadium", "Royal Albert Hall",
+  "Eventim Apollo", "O2 Academy Brixton", "Alexandra Palace", "Hyde Park", "Roundhouse", "O2 Shepherd's Bush Empire",
+  "Southbank Centre", "London Stadium", "Kia Oval", "Gunnersbury Park", "Victoria Park", "Finsbury Park", "Crystal Palace Park"];
+function tmKey() {
+  const k = Deno.env.get("TICKETMASTER_KEY");
+  if (!k) throw new Error("needs-key");
+  return k;
+}
+async function tm(path: string, params: Record<string, string>) {
+  const u = new URL(TM + path);
+  for (const [k, v] of Object.entries({ ...params, apikey: tmKey(), locale: "*" })) u.searchParams.set(k, v);
+  const r = await fetch(u, { headers: UA });
+  if (r.status === 401) throw new Error("Ticketmaster didn't accept the key");
+  if (r.status === 429) throw new Error("Ticketmaster is busy, try again shortly");
+  if (!r.ok) throw new Error(`Ticketmaster answered ${r.status}`);
+  return r.json();
+}
+const tmDate = (d: Date) => d.toISOString().slice(0, 19) + "Z";
+function simplifyGig(e: any) {
+  const v = e._embedded?.venues?.[0];
+  const img = (e.images || []).filter((i: any) => i.ratio === "16_9").sort((a: any, b: any) => a.width - b.width).find((i: any) => i.width >= 300) || e.images?.[0];
+  return {
+    id: e.id,
+    name: e.name,
+    artists: (e._embedded?.attractions || []).map((a: any) => a.name),
+    date: e.dates?.start?.localDate || null,
+    time: e.dates?.start?.localTime?.slice(0, 5) || null,
+    status: e.dates?.status?.code || null,
+    venue: v?.name || null,
+    venue_id: v?.id || null,
+    genre: e.classifications?.[0]?.genre?.name || null,
+    url: e.url || null,
+    image: img?.url || null,
+    on_sale: e.sales?.public?.startDateTime || null,
+  };
+}
+async function bigVenueIds(): Promise<string[]> {
+  return await cached("tmv", 86400_000, async () => {
+    const ids: string[] = [];
+    for (const name of BIG_VENUES) {
+      try {
+        const j = await tm("venues.json", { keyword: name, countryCode: "GB", size: "5" });
+        for (const v of j._embedded?.venues || []) {
+          if (/london/i.test(v.city?.name || "") || /london|wembley/i.test(v.address?.line1 || "")) ids.push(v.id);
+        }
+      } catch (e) {
+        if ((e as Error).message === "needs-key") throw e;
+      }
+      await new Promise((r) => setTimeout(r, 220)); // stay under 5 calls a second
+    }
+    return [...new Set(ids)];
+  });
+}
+async function gigs(artists: string[]) {
+  const start = new Date(), end = new Date(Date.now() + 365 * 86400_000);
+  const range = { startDateTime: tmDate(start), endDateTime: tmDate(end), classificationName: "music", sort: "date,asc" };
+  const big = await cached("tmb", 6 * 3600_000, async () => {
+    const ids = await bigVenueIds();
+    const out: any[] = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      for (let page = 0; page < 3; page++) {
+        const j = await tm("events.json", { ...range, venueId: ids.slice(i, i + 10).join(","), size: "200", page: String(page) });
+        out.push(...(j._embedded?.events || []).map(simplifyGig));
+        if (page + 1 >= (j.page?.totalPages || 0)) break;
+        await new Promise((r) => setTimeout(r, 220));
+      }
+    }
+    return out;
+  });
+  const followed: Record<string, any[]> = {};
+  for (const a of artists.slice(0, 30)) {
+    followed[a] = await cached("tma:" + a.toLowerCase(), 6 * 3600_000, async () => {
+      const j = await tm("events.json", { ...range, keyword: a, city: "London", countryCode: "GB", size: "50" });
+      const want = a.toLowerCase();
+      return (j._embedded?.events || []).map(simplifyGig)
+        .filter((g: any) => g.artists.length ? g.artists.some((n: string) => n.toLowerCase() === want) : g.name.toLowerCase().includes(want));
+    });
+  }
+  // one row per show: Ticketmaster lists VIP and package tickets as extra events
+  const seen = new Set<string>();
+  const dedupe = (list: any[]) => list.filter((g) => {
+    const k = `${g.date}|${g.venue}|${(g.artists[0] || g.name).toLowerCase()}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const followedOut = Object.fromEntries(Object.entries(followed).map(([a, l]) => { seen.clear(); return [a, dedupe(l)]; }));
+  seen.clear();
+  return { big: dedupe(big).sort((a, b) => (a.date || "").localeCompare(b.date || "")), followed: followedOut };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const reply = (data: unknown, status = 200) =>
@@ -270,6 +366,15 @@ Deno.serve(async (req) => {
         return reply(await cached("n:" + body.topic, 900_000, () => news(String(body.topic))));
       case "rss":
         return reply(await cached("r:" + body.url, 600_000, () => rss(String(body.url))));
+      case "gigs": {
+        const artists: string[] = (Array.isArray(body.artists) ? body.artists : []).map((a: unknown) => String(a).trim().slice(0, 80)).filter(Boolean);
+        try {
+          return reply(await gigs(artists));
+        } catch (e) {
+          if ((e as Error).message === "needs-key") return reply({ needsKey: true, big: [], followed: {} });
+          throw e;
+        }
+      }
       default:
         return reply({ error: "unknown type" }, 400);
     }

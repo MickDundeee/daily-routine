@@ -37,6 +37,7 @@ const SECTION_META = {
   calendar: { title: "Calendar", icon: "📅" },
   automation: { title: "Automation", icon: "⚙️" },
   solar: { title: "Solar", icon: "☀️" },
+  music: { title: "Music in London", icon: "🎵" },
 };
 export const SECTION_NAMES = Object.keys(SECTION_META);
 export const sectionLabel = (s) => (SECTION_META[s] ? `${SECTION_META[s].icon} ${SECTION_META[s].title}` : "");
@@ -715,7 +716,7 @@ async function foodPanel(body) {
 // Cards on the Today screen + panel routing
 // =====================================================================
 const CARD_RENDER = { household: householdCard, news: newsCard, stocks: stocksCard, birthdays: birthdaysCard, sports: sportsCard, shopping: shoppingCard, food: foodCard };
-const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel, calendar: calendarPanel, automation: automationPanel, solar: solarPanel };
+const PANELS = { weather: weatherPanel, stocks: stocksPanel, birthdays: birthdaysPanel, sports: sportsPanel, shopping: shoppingPanel, food: foodPanel, news: newsPanel, household: householdPanel, calendar: calendarPanel, automation: automationPanel, solar: solarPanel, music: musicPanel };
 
 export function renderCards() {
   renderStats().catch((e) => console.warn("sections", e));
@@ -864,7 +865,18 @@ SEC_BUILD.solar = async () => {
     chart: d.battery_pct != null ? batteryIcon(d.battery_pct) : null,
     lines: solarLines(d), foot: (r.error ? "⚠️ " + r.error : "Updated " + ago(r.fetched_at)), footClass: r.error ? "down" : "" };
 };
-const SEC_ORDER = ["news", "calendar", "weather", "sports", "household", "stocks", "solar", "automation"];
+SEC_BUILD.music = async () => {
+  const { gigs, follows } = await loadGigs();
+  if (gigs.needsKey) return { icon: "🎵", label: "Music", value: null, href: "#music", lines: ["London gigs need a free Ticketmaster key", "Tap to see how to add it"] };
+  const mine = followedGigs(gigs);
+  const lines = [...mine.slice(0, 3).map((g) => `🎤 ${gigDay(g.date)} · ${gigWho(g)} · ${g.venue || ""}`),
+    ...gigs.big.slice(0, 8).map((g) => `🎶 ${gigDay(g.date)} · ${gigWho(g)} · ${g.venue || ""}`)];
+  const month = gigs.big.filter((g) => g.date && g.date <= isoOf(dayNum(todayKey()) + 30)).length;
+  return { icon: "🎵", label: "Music", value: month, unit: month === 1 ? "big show in 30 days" : "big shows in 30 days", href: "#music",
+    lines: lines.length ? lines : ["No London shows found right now"],
+    foot: follows.length ? `${mine.length} London date${mine.length === 1 ? "" : "s"} for your ${follows.length} artist${follows.length === 1 ? "" : "s"}` : "Follow artists to see their London dates" };
+};
+const SEC_ORDER = ["news", "calendar", "weather", "sports", "household", "stocks", "solar", "music", "automation"];
 
 async function renderStats() {
   await Promise.all(SEC_ORDER.map(async (k) => {
@@ -872,7 +884,7 @@ async function renderStats() {
     if (!slot) return;
     let card;
     try { card = secCard(await SEC_BUILD[k]()); }
-    catch (e) { console.warn(k, e); card = secCard({ icon: { news: "📰", calendar: "📅", weather: "🌤️", sports: "⚽", household: "🏠", stocks: "📈", solar: "☀️" }[k], label: { news: "News", sports: "Sports" }[k] || SECTION_META[k]?.title || k, value: null, href: "#" + k, lines: ["Couldn't load right now"] }); }
+    catch (e) { console.warn(k, e); card = secCard({ icon: { news: "📰", calendar: "📅", weather: "🌤️", sports: "⚽", household: "🏠", stocks: "📈", solar: "☀️", music: "🎵" }[k], label: { news: "News", sports: "Sports" }[k] || SECTION_META[k]?.title || k, value: null, href: "#" + k, lines: ["Couldn't load right now"] }); }
     card.id = "sec-" + k;
     slot.replaceWith(card);
   }));
@@ -1395,6 +1407,77 @@ async function calendarPanel(body) {
 export function resetCalendar() { calState.data = null; }
 
 // ---------- Automation (to be filled in later) ----------
+// =====================================================================
+// MUSIC: London gigs for the next 12 months (Ticketmaster, through the feeds function)
+// =====================================================================
+async function loadGigs() {
+  const follows = await ctx.store.list("music_follows").catch(() => []);
+  const gigs = await ctx.store.feeds({ type: "gigs", artists: follows.map((f) => f.name) });
+  return { gigs, follows };
+}
+const gigWho = (g) => g.artists?.[0] || g.name;
+const gigDay = (d) => (d ? new Date(d + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "Date TBC");
+function followedGigs(gigs) {
+  const seen = new Set();
+  return Object.values(gigs.followed || {}).flat()
+    .filter((g) => !seen.has(g.id) && seen.add(g.id))
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+}
+function gigRow(g) {
+  return h("a", { class: "gig", href: g.url || "#", target: "_blank", rel: "noopener" },
+    g.image ? h("img", { class: "gig-img", src: g.image, alt: "", loading: "lazy" }) : h("span", { class: "gig-img" }, "🎵"),
+    h("div", { class: "grow", style: "min-width:0" },
+      h("div", { class: "ellipsis" }, h("b", {}, gigWho(g)), g.name && g.name !== gigWho(g) ? h("span", { class: "muted small" }, " · " + g.name) : ""),
+      h("div", { class: "muted small ellipsis" }, `${gigDay(g.date)}${g.time ? " " + g.time : ""} · ${g.venue || ""}${g.genre && g.genre !== "Undefined" ? " · " + g.genre : ""}`)),
+    g.status && g.status !== "onsale" ? h("span", { class: "res res-D", title: g.status }, g.status === "offsale" ? "Sold out?" : g.status) : "");
+}
+async function musicPanel(body) {
+  body.replaceChildren(h("p", { class: "muted" }, "Loading London gigs…"));
+  const { gigs, follows } = await loadGigs();
+  if (gigs.needsKey) {
+    return body.replaceChildren(h("div", { class: "card" }, h("h3", {}, "🎵 One step to switch this on"),
+      h("p", { class: "small" }, "London tour dates come from Ticketmaster, which needs a free developer key."),
+      h("ol", { class: "small" },
+        h("li", {}, "Sign up at ", h("a", { href: "https://developer-acct.ticketmaster.com/user/register", target: "_blank", rel: "noopener" }, "developer.ticketmaster.com"), " and copy your Consumer Key."),
+        h("li", {}, "In Supabase, open ", h("a", { href: "https://supabase.com/dashboard/project/qothvfninrmjecgxcqfr/functions/secrets", target: "_blank", rel: "noopener" }, "Edge Functions › Secrets"), " and add a secret named TICKETMASTER_KEY with that key."),
+        h("li", {}, "Come back here. It works straight away.")),
+      followCard(body, follows)));
+  }
+  const mine = followedGigs(gigs);
+  const byMonth = new Map();
+  for (const g of gigs.big) {
+    const k = g.date ? g.date.slice(0, 7) : "TBC";
+    if (!byMonth.has(k)) byMonth.set(k, []);
+    byMonth.get(k).push(g);
+  }
+  body.replaceChildren(
+    h("div", { class: "card" }, h("h3", {}, "🎤 Your artists in London"),
+      ...(follows.length ? (mine.length ? mine.map(gigRow) : [h("p", { class: "muted small" }, "No London dates in the next 12 months yet.")])
+        : [h("p", { class: "muted small" }, "Follow artists below to see their London dates here.")])),
+    followCard(body, follows),
+    h("h2", { class: "sport-heading" }, "🎶 Big London shows, next 12 months"),
+    ...[...byMonth.entries()].map(([k, list]) => h("div", { class: "card" },
+      h("h3", {}, k === "TBC" ? "Date to be confirmed" : new Date(k + "-15T12:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" })),
+      ...list.map(gigRow))),
+    byMonth.size ? "" : h("p", { class: "empty" }, "No big London shows found right now."),
+    h("p", { class: "muted small center" }, "Dates and tickets from Ticketmaster. Venues: The O2, Wembley, OVO Arena, Royal Albert Hall, Eventim Apollo, Brixton Academy, Ally Pally, Hyde Park and more."));
+}
+function followCard(body, follows) {
+  const name = h("input", { placeholder: "Artist or band, e.g. Coldplay" });
+  const add = async () => {
+    const n = name.value.trim();
+    if (!n) return;
+    if (follows.some((f) => f.name.toLowerCase() === n.toLowerCase())) { name.value = ""; return; }
+    await ctx.store.insert("music_follows", { name: n });
+    musicPanel(body);
+  };
+  name.addEventListener("keydown", (e) => e.key === "Enter" && add());
+  return h("div", { class: "card" }, h("h3", {}, "Artists you follow"),
+    h("div", { class: "row" }, name, h("button", { class: "primary", onclick: add }, "Follow")),
+    h("div", { class: "pills" }, ...follows.map((f) => h("span", { class: "pill" }, f.name, " ",
+      h("button", { class: "icon-btn", title: "Unfollow", onclick: async () => { await ctx.store.remove("music_follows", f.id); musicPanel(body); } }, "✕")))));
+}
+
 // =====================================================================
 // SOLAR (Sigenergy / mySigen)
 // =====================================================================

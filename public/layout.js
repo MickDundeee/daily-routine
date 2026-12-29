@@ -10,12 +10,13 @@ const WIDGETS = {
   household: "Household",
   stocks: "Stocks",
   solar: "Solar",
+  music: "Music",
   automation: "Automation",
 };
 const DEFAULT = {
   v: 2,
-  order: ["news", "calendar", "weather", "sports", "household", "stocks", "solar", "automation"],
-  w: { news: 4, calendar: 4, weather: 4, sports: 4, household: 4, stocks: 4, solar: 4, automation: 4 },
+  order: ["news", "calendar", "weather", "sports", "household", "stocks", "solar", "music", "automation"],
+  w: { news: 4, calendar: 4, weather: 4, sports: 4, household: 4, stocks: 4, solar: 4, music: 4, automation: 4 },
   h: {},
   hidden: [],
   colors: {},

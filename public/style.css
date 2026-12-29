@@ -489,3 +489,10 @@ html[data-theme="dashboard"] [data-bg="purple"] { --wbg: #221840; }
 .solar-tile { border: 1px solid var(--line); border-radius: 12px; padding: .6rem .7rem; text-align: center; }
 .solar-icon { font-size: 1.3rem; }
 .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; }
+
+/* ---------- Music ---------- */
+.gig { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; min-width: 0; }
+.gig:first-of-type { border-top: none; }
+.gig-img { width: 64px; height: 36px; object-fit: cover; border-radius: 6px; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--line); }
+.pills { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+.pills .pill .icon-btn { padding: 0 .2rem; font-size: .75rem; }
